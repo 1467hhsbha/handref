@@ -169,6 +169,6 @@ export function torsoAnglesById(id: string): TorsoAngles {
 }
 
 /** 穿衣和重放预设的共同起点。 */
-export function standingAngles({ half }: Figure): TorsoAngles {
-  return torsoAnglesById(FIRST_PRESET[half]);
+export function standingAngles({ arms }: Figure): TorsoAngles {
+  return torsoAnglesById(FIRST_PRESET[arms ? 'upper' : 'lower']);
 }

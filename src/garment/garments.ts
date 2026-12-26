@@ -1,6 +1,6 @@
 import type { ShirtBlock } from './shirtPattern';
 import type { FabricFinish } from '../render/materials';
-import type { Half, UpperFigure } from '../torso/figures';
+import type { Half, TopFigure, UpperFigure } from '../torso/figures';
 import type { Quilting } from './cut';
 
 /**
@@ -9,7 +9,7 @@ import type { Quilting } from './cut';
  * 长度单位米，高度按人体空间（skeleton.ts，站立时离地的高度）。
  */
 
-export const TOP_KINDS = ['shirt', 'coat', 'down', 'yukata'] as const;
+export const TOP_KINDS = ['shirt', 'coat', 'down', 'yukata', 'daxiushan'] as const;
 export type TopKind = (typeof TOP_KINDS)[number];
 export const BOTTOM_KINDS = ['pleated', 'skirt', 'trousers', 'yukataSkirt'] as const;
 export type BottomKind = (typeof BOTTOM_KINDS)[number];
@@ -21,10 +21,14 @@ export interface KindOf {
 export const KINDS: { [H in Half]: readonly KindOf[H][] } = { upper: TOP_KINDS, lower: BOTTOM_KINDS };
 export type GarmentKind = KindOf[Half];
 export const GARMENT_KINDS: readonly GarmentKind[] = [...TOP_KINDS, ...BOTTOM_KINDS];
-/** 只有女式裁法的衣服。女式和服的身八つ口、おはしょり、衣紋和腰带的高度都是男式没有的，不能套在男款人台上 */
-export const womenOnly = (kind: GarmentKind): boolean => kind === 'yukata';
-/** 选了哪一款人台时，这件衣服实际穿在哪一款上 */
-export const figureOf = (kind: GarmentKind, chosen: UpperFigure): UpperFigure => (womenOnly(kind) ? 'female' : chosen);
+/**
+ * 只能穿在一种人台上的衣服。女式和服的身八つ口、おはしょり、衣紋和腰带的高度都是男式没有的；
+ * 大袖衫是宋代女装，从肩垂到小腿，要有腿的全身人台才撑得住
+ */
+const FIXED_FIGURES: Partial<Record<GarmentKind, TopFigure>> = { yukata: 'female', daxiushan: 'full' };
+export const figureFixed = (kind: GarmentKind): boolean => kind in FIXED_FIGURES;
+/** 选了哪一种体型时，这件衣服实际穿在哪个人台上 */
+export const figureOf = (kind: GarmentKind, chosen: UpperFigure): TopFigure => FIXED_FIGURES[kind] ?? chosen;
 
 /** 翻领在前中线两侧留出的半角（弧度），衬衫领座上沿与领面共用同一对端点。 */
 export const COLLAR_OPENING = 0.12;
@@ -269,7 +273,31 @@ export interface WrapSpec extends CommonSpec {
   rise: { outer: number; inner: number };
 }
 
-export type UpperSpec = TopSpec | RobeSpec;
+/**
+ * 对襟长衫（openRobe.ts）：敞开披在肩上，直线裁剪、连肩连袖。尺寸都是平铺时从后中缝、肩线量起的一半。
+ * 来源见 docs/assets.md。
+ */
+export interface OpenRobeSpec extends CommonSpec {
+  figure: 'full';
+  half: 'upper';
+  style: 'openRobe';
+  /** 打版时双臂侧抬的角度（度） */
+  arms: number;
+  /** 衣长：肩线到下摆，前后相同 */
+  length: number;
+  /** 领口的半宽，后领低于肩线多少 */
+  neck: { width: number; drop: number };
+  /** 衣身的半宽：腋下、下摆 */
+  side: { waist: number; hem: number };
+  /** 半个通袖长、袖根与袖口的深度、接袖缝离后中多远 */
+  sleeve: { span: number; root: number; opening: number; join: number };
+  /** 两侧从下摆往上开衩的高度 */
+  slit: number;
+  /** 领襟、袖口缘边的宽度（对折后） */
+  band: number;
+}
+
+export type UpperSpec = TopSpec | RobeSpec | OpenRobeSpec;
 export type BottomSpec = PleatedSpec | FlaredSpec | TrousersSpec | WrapSpec;
 export type GarmentSpec = UpperSpec | BottomSpec;
 
@@ -304,6 +332,14 @@ export function tunedFabric({ fabric }: GarmentSpec, { stiffness, sharpness }: F
  */
 const yukataCloth: Fabric = { density: 0.11, stretch: { weft: 1600, warp: 2400, shear: 48 }, rigidity: 7.5e-6, sharpness: 0.4, thickness: 0.0035, friction: 0.15, damping: 3 };
 
+/**
+ * 大袖衫的罗：绞经的薄丝织物，孔眼稀疏，轻、软而垂。没有找到宋罗的克重和 KES 实测，由府绸推算：
+ * 面密度取薄型丝织物常见的约 50 g/m²（府绸的四成），经纬刚度按克重折减。
+ * 抗弯随克重的 1 到 3 次方下降（只减纱线密度为 1，连厚度一起减为 3），即 2.9e-6 到 4.3e-7，取两者的几何中值。
+ * thickness 是碰撞间距，不随布变薄。
+ */
+const gauze: Fabric = { density: 0.05, stretch: { weft: 640, warp: 960, shear: 58 }, rigidity: 1.1e-6, sharpness: 0.2, thickness: 0.0035, friction: 0.4, damping: 3 };
+
 /** 面料：同一种衣服不论版型都相同 */
 const FABRICS: Record<GarmentKind, Fabric> = {
   // 薄而挺的府绸：褶子是少数几道利落的折痕，之间是平整的面
@@ -319,6 +355,7 @@ const FABRICS: Record<GarmentKind, Fabric> = {
   // 精纺毛料：沿裤长吸收屈髋时的细褶，横向保留裤管的围度。
   trousers: { density: 0.28, stretch: 1e-7, warpCompression: 12.5, rigidity: 1e-5, sharpness: 0.45, thickness: 0.0025, friction: 0.25, damping: 3 },
   yukata: yukataCloth,
+  daxiushan: gauze,
   // 蹲、跪时大腿把竖向的布挤到腰头下，细皱比网格还密，与西裤一样由经向受压吸收
   yukataSkirt: { ...yukataCloth, stretch: 1e-7, warpCompression: 12.5 },
 };
@@ -339,6 +376,8 @@ export const FINISHES: Record<GarmentKind, FabricFinish> = {
   skirt: { roughness: 0.6, sheen: 0.5, sheenRoughness: 0.4, specularIntensity: 0.35, clearcoat: 0, clearcoatRoughness: 0 },
   trousers: { roughness: 0.82, sheen: 0.5, sheenRoughness: 0.6, specularIntensity: 0.18, clearcoat: 0, clearcoatRoughness: 0 },
   yukata: cottonFinish,
+  // 生丝织的罗：柔和的丝光，没有绒毛
+  daxiushan: { roughness: 0.5, sheen: 0.35, sheenRoughness: 0.3, specularIntensity: 0.4, clearcoat: 0, clearcoatRoughness: 0 },
   yukataSkirt: cottonFinish,
 };
 
@@ -548,6 +587,25 @@ const yukata: RobeSpec = {
   quilting: null,
 };
 
+// 福州南宋黄昇墓的广袖袍：衣长 120、通袖 182、袖口 68、腰宽 55、下摆宽 61、缘边 2（cm，平铺）。
+// 袖根深、接袖位置、开衩和领口没有查到实测，按各部位比例定。
+const daxiushan: OpenRobeSpec = {
+  figure: 'full',
+  half: 'upper',
+  style: 'openRobe',
+  arms: 84,
+  length: 1.2,
+  neck: { width: 0.085, drop: 0.035 },
+  side: { waist: 0.275, hem: 0.305 },
+  sleeve: { span: 0.91, root: 0.3, opening: 0.68, join: 0.5 },
+  slit: 0.45,
+  band: 0.02,
+  // 罗垂下来的褶宽只有几厘米，格子再大就折不出来，前襟也会硬挺着往前撑
+  cell: 0.014,
+  fabric: FABRICS.daxiushan,
+  quilting: null,
+};
+
 // 下装：腰头扣在腰上，其余从胯上垂下来
 const waist: WaistSpec = { top: 1.06, width: 0.034, ease: 0.002 };
 const RIGHT_ANGLE = Math.PI / 2;
@@ -614,12 +672,15 @@ const yukataSkirt: WrapSpec = {
 const BOTTOMS = { pleated, skirt, trousers, yukataSkirt };
 
 /** 上装按人台选纸样，下装只有一套。相同选择返回同一对象，用作模拟缓存的键。 */
-export function garmentSpec(kind: Exclude<TopKind, 'yukata'>, fit: ShirtFit, upperFigure: UpperFigure): TopSpec;
-export function garmentSpec(kind: 'yukata', fit: ShirtFit, upperFigure: UpperFigure): RobeSpec;
-export function garmentSpec(kind: GarmentKind, fit: ShirtFit, upperFigure: UpperFigure): GarmentSpec;
-export function garmentSpec(kind: GarmentKind, fit: ShirtFit, upperFigure: UpperFigure): GarmentSpec {
+export function garmentSpec(kind: Exclude<TopKind, 'yukata' | 'daxiushan'>, fit: ShirtFit, figure: TopFigure): TopSpec;
+export function garmentSpec(kind: 'yukata', fit: ShirtFit, figure: TopFigure): RobeSpec;
+export function garmentSpec(kind: 'daxiushan', fit: ShirtFit, figure: TopFigure): OpenRobeSpec;
+export function garmentSpec(kind: GarmentKind, fit: ShirtFit, figure: TopFigure): GarmentSpec;
+export function garmentSpec(kind: GarmentKind, fit: ShirtFit, figure: TopFigure): GarmentSpec {
   if (kind === 'yukata') return yukata;
-  const tops = WARDROBES[upperFigure];
+  if (kind === 'daxiushan') return daxiushan;
+  // 其余上衣按选定的体型裁，不穿在全身人台上（figureOf）
+  const tops = WARDROBES[figure as UpperFigure];
   if (kind === 'shirt') return tops.shirt[fit];
   if (kind === 'coat' || kind === 'down') return tops[kind];
   return BOTTOMS[kind];
@@ -658,7 +719,7 @@ function resizeSleeve(base: TopSpec, arm: number): TopSpec {
 
 /** 裁片生成与镜头取景使用相同的成衣尺寸。 */
 export function sizedGarment(spec: GarmentSpec, pleatedLength: number | null, sleeve = SLEEVE_LENGTH.max): GarmentSpec {
-  if (spec.half === 'upper') return spec.style === 'robe' ? spec : resizeSleeve(spec, sleeve);
+  if (spec.half === 'upper') return spec.style === 'tailored' ? resizeSleeve(spec, sleeve) : spec;
   return spec.style === 'pleated' && pleatedLength !== null ? resizePleats(spec, pleatedLength) : spec;
 }
 

@@ -34,7 +34,7 @@ The [occlusion experiments](../bench/occlusion/README.md) use HaGRIDv2 images fo
 
 The lower-body mesh comes from [MakeHuman](https://github.com/makehumancommunity/makehuman) CC0 assets. The young adult female mesh uses the slim target at 68% with average muscle mass. [legMesh.ts](../bench/legMesh.ts) prepares the mesh and rig. [legFit.ts](../bench/legFit.ts) fits the collision geometry.
 
-To regenerate the lower body after changing a preset, copy these files from MakeHuman into `bench/data/makehuman/` in a single flat directory.
+To regenerate the mannequins after changing a preset, copy these files from MakeHuman into `bench/data/makehuman/` in a single flat directory.
 
 | MakeHuman directory | Files |
 | --- | --- |
@@ -42,7 +42,9 @@ To regenerate the lower body after changing a preset, copy these files from Make
 | `data/rigs/` | `default.mhskel`, `default_weights.mhw` |
 | `data/targets/macrodetails/` | `caucasian-female-young.target`, `asian-female-young.target`, `african-female-young.target`, `universal-female-young-averagemuscle-minweight.target` |
 
-Run `npm run fit-legs` at the repository root. It overwrites [legs.glb](../public/models/legs.glb) and [legs.json](../src/torso/legs.json). Review both outputs together and run `npm run test:cloth`.
+The full-body mannequin worn by the daxiushan uses the same mesh and rig, cut at the neck and wrists. [bodyMesh.ts](../bench/bodyMesh.ts) lowers the arms, smooths the torso and bust into a dress form, and tapers the gap between the thighs. [body.ts](../bench/body.ts) fits the torso and arms; the legs reuse the lower-body collision geometry.
+
+Run `npm run fit-forms` at the repository root. It overwrites [legs.glb](../public/models/legs.glb), [legs.json](../src/torso/legs.json), [body.glb](../public/models/body.glb), and [body.json](../src/torso/body.json). Review the outputs together and run `npm run test:cloth`.
 
 The male and female upper bodies in [figures.ts](../src/torso/figures.ts) remain hand-written ellipsoids and cones. Their sizes and positions were fitted to MakeHuman's young adult meshes. The female uses the same mix as the lower body, scaled to the same hip height. The male averages the three `*-male-young.target` files at 1.75 m.
 
@@ -67,3 +69,9 @@ HandRef draws a two-piece (二部式) women’s yukata. The [upper piece](../src
 - Shear stiffness is the mean of the used cotton bedsheets in a [Sugiyama Jogakuen KES study](https://sugiyama-sotsuten.com/wp/wp-content/uploads/2022/02/56ba9945bd8a8fda00be874f833ec01e.pdf), read from its chart. Friction follows the [Aichi Center for Industry and Science Technology](https://www.aichi-inst.jp/other/up_docs/no260_04.pdf) KES value for standard cotton cloth, 0.159.
 
 The size of the pre-tied bow, the side seam curve of the skirt, and the depth of the side tucks have no published source. They are fitted to the mannequins.
+
+## Daxiushan pattern
+
+The [daxiushan draft](../src/garment/openRobe.ts) follows published measurements of the wide-sleeved robes from the Southern Song tomb of Huang Sheng in Fuzhou: 120 cm long, 182 cm across both sleeves, 68 cm deep at the cuff, 55 cm wide at the waist, 61 cm wide at the hem, with edgings about 2 cm wide. The figures come from search excerpts of the [China Digital Science and Technology Museum](http://www.kepu.net.cn/vmuseum/civilization/china-silk/silk_finery/200207040037.html), [Global People](https://www.globalpeople.com.cn/n4/2022/0707/c305964-21330001.html), and [Baidu Baike](https://baike.baidu.com/item/%E9%BB%84%E6%98%87%E5%A2%93/67840021) pages. The pages themselves could not be opened for checking.
+
+No published value was found for the sleeve depth at the armpit, the position of the sleeve seam, the side slits, or the neckline. HandRef sets these by proportion. The gauze parameters are derived from the shirt poplin, as described in [garments.ts](../src/garment/garments.ts). No pattern drawings or images are included.

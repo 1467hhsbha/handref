@@ -13,8 +13,9 @@ import { layOut, type CutSheet } from './cut';
 import { draftGarment } from './draft';
 import { draftTrousers } from './draftTrousers';
 import type { Lap } from './FrontLap';
-import { SLEEVE_LENGTH, type GarmentSpec, type RobeSpec, type TopSpec } from './garments';
+import { SLEEVE_LENGTH, type GarmentSpec, type OpenRobeSpec, type RobeSpec, type TopSpec } from './garments';
 import { sew, type PanelMesh, type Sewn } from './panelMesh';
+import { NECK_SLIP, draftOpenRobe } from './openRobe';
 import { draftRobe } from './robe';
 import type { SkirtDrape } from './skirtDrape';
 import { OPENING, buildSkirt } from './skirts';
@@ -32,7 +33,7 @@ export const patternFrames = perFigure((figure) => posed(figure, PATTERN_ANGLES)
 /** 这件衣服在什么姿态下打版：和服的袖子是平的口袋，双臂抬平才挂得上；裹裙把两条腿裹在一起，先并拢 */
 export function bindFrames(spec: GarmentSpec): TorsoFrames {
   const figure = spec.half === 'upper' ? FIGURES.upper[spec.figure] : FIGURES.lower;
-  if (spec.style === 'robe') return posed(figure, torsoAnglesFromSpec({ both: { shoulder: { sideways: spec.arms } } }));
+  if (spec.style === 'robe' || spec.style === 'openRobe') return posed(figure, torsoAnglesFromSpec({ both: { shoulder: { sideways: spec.arms } } }));
   if (spec.style === 'wrap') return posed(figure, standingAngles(figure));
   return patternFrames(figure);
 }
@@ -43,7 +44,7 @@ export interface GarmentMesh extends ClothPattern {
   figure: Figure;
   /** 打版时人台的姿态：顶点位置、锚点、蒙皮都绑定在这里 */
   bind: TorsoFrames;
-  /** 线稿画出裁片之间的缝线：和服的衿、袖付、衽、背缝都是画里要有的线 */
+  /** 线稿画出裁片之间的缝线：平裁衣服的领襟、接袖、衽、背缝都是画里要有的线 */
   seamLines?: boolean;
   /** 从第几片版片起是另一块颜色的布腰带；没有时不设 */
   sash?: number;
@@ -94,7 +95,11 @@ export function buildGarment(spec: GarmentSpec): GarmentMesh {
   const figure = spec.half === 'upper' ? FIGURES.upper[spec.figure] : FIGURES.lower;
   const bind = bindFrames(spec);
   const body = new BodyShape(figure).setPose(bind);
-  if (spec.half === 'upper') return spec.style === 'robe' ? buildRobe(spec, figure, body, bind) : buildTop(spec, figure, body, bind);
+  if (spec.half === 'upper') {
+    if (spec.style === 'robe') return buildRobe(spec, figure, body, bind);
+    if (spec.style === 'openRobe') return buildOpenRobe(spec, figure, body, bind);
+    return buildTop(spec, figure, body, bind);
+  }
   const { cell, quilting } = spec;
   if (spec.style === 'trousers') {
     const sewn = sew(draftTrousers(spec, body, bind), cell);
@@ -144,25 +149,46 @@ function mixSkins(a: [number, number][], b: [number, number][], share: number): 
  */
 const SLEEVE_SPEED = 0.8;
 
+function bindTo({ joints, weights }: Hang, v: number, skin: [number, number][]): void {
+  for (let k = 0; k < INFLUENCES; k++) [joints[v * INFLUENCES + k], weights[v * INFLUENCES + k]] = skin[k] ?? [0, 0];
+}
+
+/** 搭在手臂上的布按 share 随手臂走，其余随躯干 */
+const armSkin = ({ x, y, z }: Vector3, body: BodyShape, share: number) =>
+  mixSkins(body.skin(x, y, z, body.parts.all), body.skin(x, y, z, body.parts.core), share);
+
+/** 披在肩上的长衫：只有挂在颈后的领口一条不许滑走，其余全靠缝线、接触和重力 */
+function buildOpenRobe(spec: OpenRobeSpec, figure: Figure, body: BodyShape, bind: TorsoFrames): GarmentMesh {
+  const { sewn, regions } = draftOpenRobe(spec, body, bind);
+  const { points } = sewn;
+  const hang = fitted(points, body, new Float64Array(points.length).fill(body.parts.core));
+  regions.forEach((region, v) => {
+    if (region === 'resting') {
+      hang.leash[v] = NECK_SLIP;
+      return;
+    }
+    hang.leash[v] = -1;
+    hang.clearance[v] = Infinity;
+    bindTo(hang, v, armSkin(points[v], body, region));
+  });
+  const sheet = layOut(sewn.panels, null);
+  return { figure, bind, moveSpeed: SLEEVE_SPEED, seamLines: true, cell: spec.cell, ...join(sewn), ...hang, sheet, ...PLAIN };
+}
+
 /** 二部式浴衣的上衣：帯压住的一段跟着腰走，其余只靠缝线、接触和重力 */
 function buildRobe(spec: RobeSpec, figure: Figure, body: BodyShape, bind: TorsoFrames): GarmentMesh {
   const { sewn, regions, sash } = draftRobe(spec, body, bind);
   const { points } = sewn;
-  const { core, all } = body.parts;
-  const hang = fitted(points, body, new Uint32Array(points.length).fill(core));
+  const { core } = body.parts;
+  const hang = fitted(points, body, new Float64Array(points.length).fill(core));
   hang.leash.fill(-1);
-  const bindTo = (v: number, weights: [number, number][]) => {
-    for (let k = 0; k < INFLUENCES; k++) [hang.joints[v * INFLUENCES + k], hang.weights[v * INFLUENCES + k]] = weights[k] ?? [0, 0];
-  };
   // 帯和它压住的布是一个整体：都取腰中心的蒙皮，扭腰时不会被上下两根骨头扯变形
   const tied = body.skin(0, spec.waist.height, spec.waist.z, core);
   regions.forEach((region, v) => {
     if (region === 'trunk') return;
     // 袖子可以绕着手臂滑，不设后挡
     hang.clearance[v] = Infinity;
-    if (region === 'waist') return bindTo(v, tied);
-    const { x, y, z } = points[v];
-    bindTo(v, mixSkins(body.skin(x, y, z, all), body.skin(x, y, z, core), region));
+    bindTo(hang, v, region === 'waist' ? tied : armSkin(points[v], body, region));
   });
   const sheet = layOut(sewn.panels, null);
   return { figure, bind, moveSpeed: SLEEVE_SPEED, seamLines: true, sash, cell: spec.cell, ...join(sewn), ...hang, sheet, ...PLAIN };
@@ -192,7 +218,7 @@ function buildTop(spec: TopSpec, figure: Figure, body: BodyShape, bind: TorsoFra
   points.forEach((p, i) => p.toArray(mesh.positions, i * 3));
   const { sleeve } = spec;
   const bodice = sleeve ? body.parts.trunk : body.parts.core;
-  const binding = new Uint32Array(points.length).fill(body.parts.all);
+  const binding = new Float64Array(points.length).fill(body.parts.all);
   draft.panels.forEach(({ chart }, i) => {
     if (chart instanceof TorsoChart) for (const v of panels[i].vertices) binding[v] = bodice;
   });
@@ -257,7 +283,7 @@ function join({ points, panels, folds, pinned, cuff }: Omit<Sewn, 'curves'>) {
 export interface Hang extends SkinWeights, Pick<GarmentMesh, 'anchors' | 'leash' | 'clearance'> {}
 
 /** 贴身的衣服：各点跟着离它最近的骨骼，离自己在人台上原来的位置不远 */
-function fitted(points: Vector3[], body: BodyShape, binding?: Uint32Array): Hang {
+function fitted(points: Vector3[], body: BodyShape, binding?: Float64Array): Hang {
   const n = points.length;
   const joints = new Uint16Array(n * INFLUENCES), weights = new Float32Array(n * INFLUENCES);
   points.forEach((p, i) =>

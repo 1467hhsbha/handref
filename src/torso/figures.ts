@@ -1,5 +1,6 @@
 import { Vector3 } from 'three';
 import type { Cut } from '../math/clip';
+import body from './body.json';
 import legs from './legs.json';
 import { CENTRAL_JOINTS, JOINT_SIDE, SIDES, TORSO_JOINTS, TORSO_PARENT, limbName, baseName, mirrorX, torsoJoint, type LegJoint, type LimbJoint, type TorsoJointName } from './skeleton';
 
@@ -8,27 +9,39 @@ import { CENTRAL_JOINTS, JOINT_SIDE, SIDES, TORSO_JOINTS, TORSO_PARENT, limbName
  *
  * 坐标为人体空间（米，见 skeleton.ts）。
  * 形体由若干基本形（椭球、圆锥台）平滑合并而成，每个基本形刚性跟随一根骨骼。只写右侧，左侧沿 X 镜像。
- * 分上、下两个人台：上半身（穿上衣）的基本形写在这里，在大腿根处平切，颈部顶端平切（没有头）；
- * 下半身（穿裤子、裙子）有腿和脚，在肋骨下平切，形体与腿部关节按真实人体的网格得到（legs.json）。
+ * 上半身人台（穿上衣）的基本形写在这里，在大腿根处平切，颈部顶端平切（没有头）；
+ * 下半身人台（穿裤子、裙子）有腿和脚，在肋骨下平切，形体与腿部关节按真实人体的网格得到（legs.json）；
+ * 全身人台（穿从肩垂到小腿的长衣）与它取自同一个人体，腿就是它的腿，躯干和手臂在 body.json 中。
  */
 export const UPPER_FIGURES = ['male', 'female'] as const;
+/** 上衣可以选的体型 */
 export type UpperFigure = (typeof UPPER_FIGURES)[number];
+/** 穿上装的人台：两种体型的上半身，或全身 */
+export type TopFigure = UpperFigure | 'full';
 export const HALVES = ['upper', 'lower'] as const;
 export type Half = (typeof HALVES)[number];
 
+/** 离线生成的人台网格 */
+export type FormName = 'legs' | 'body';
+
 export interface Figure {
-  half: Half;
+  /** 有没有手臂。没有手臂的人台摆的是腿 */
+  arms: boolean;
+  /** 小臂中轴离身体至少多远才放得下袖子（米）：手臂的粗细加上这个人台穿的最厚的袖子 */
+  sleeveRoom: number;
+  /** 显示用的蒙皮网格（public/models/ 下的文件名，由 bench/ 离线生成）；null 时直接由基本形得到（dressForm.ts） */
+  mesh: FormName | null;
   /** 踩在地上（y = 0）或坐在凳子上：骨盆的高度由姿势得到（stool.ts）。没有腿的人台骨盆固定不动 */
   grounded: boolean;
   /** 显示网格上可能着地的点。每行是静姿坐标，后接关节下标和权重对。 */
   support: readonly number[][];
-  /** 放在场景原点的点（人体空间）：取景、旋转都围绕它。上半身为胸口，下半身为膝上 */
+  /** 放在场景原点的点（人体空间）：取景、旋转都围绕它。上半身为胸口，下半身为膝上，全身为腰臀 */
   center: Vector3;
   /** 各关节的静止位置 */
   rest: readonly Vector3[];
   /** 各关节相对父关节的静止偏移（根为自身位置） */
   offsets: readonly Vector3[];
-  /** 形体：按顺序平滑合并，不超过 31 个（位掩码） */
+  /** 形体：按顺序平滑合并，第一个的 blend 为 0；个数上限见 partSet.ts */
   primitives: readonly Primitive[];
 }
 
@@ -77,8 +90,10 @@ const ellipsoid = (c: Vector3, r: Vector3): Ellipsoid => ({ kind: 'ellipsoid', c
 const cone = (a: Vector3, b: Vector3, r1: number, r2: number): Cone => ({ kind: 'cone', a, b, r1, r2 });
 
 /** 上半身人台的下沿（大腿根）、颈部顶端与下半身人台的上沿（肋骨下）的平切 */
-const HIP_CUT: Cut = { point: v(0, 0.74, 0), normal: v(0, -1, 0) };
+export const HIP_CUT: Cut = { point: v(0, 0.74, 0), normal: v(0, -1, 0) };
 const NECK_CUT: Cut = { point: v(0, 1.56, -0.01), normal: v(0, 1, 0.15).normalize() };
+/** 全身人台颈部顶端的平切：真人的下巴就在上面不远，切得比上半身人台低 */
+export const BODY_NECK_CUT: Cut = { point: v(0, 1.515, -0.01), normal: NECK_CUT.normal };
 
 export const RIB_CUT: Cut = { point: v(0, 1.19, 0), normal: v(0, 1, 0) };
 
@@ -154,7 +169,7 @@ const FEMALE: UpperSpec = {
   ],
 };
 
-const CENTERS: Record<Half, Vector3> = { upper: v(0, 1.17, 0), lower: v(0, 0.56, 0) };
+const CENTERS = { upper: v(0, 1.17, 0), lower: v(0, 0.56, 0), full: v(0, 0.8, 0) };
 
 function mirrorShape(shape: Ellipsoid | Cone): Ellipsoid | Cone {
   const m = (p: Vector3) => mirrorX(p.clone());
@@ -171,48 +186,63 @@ function primitive(joint: number, shape: Ellipsoid | Cone, blend: number, cut: C
 
 const isCentral = (name: string) => (CENTRAL_JOINTS as readonly string[]).includes(name);
 
-/** 下半身人台的数据（legs.json，由 bench/legs.ts 按真实人体的网格生成）：右侧各关节的静止位置，与拟合网格的基本形 */
-export interface LegData {
-  joints: Record<LegJoint, number[]>;
-  shapes: LegShape[];
-}
-
-export interface LegShape {
-  joint: 'pelvis' | 'chest' | LegJoint;
+/** 拟合网格的基本形，写在 legs.json 与 body.json 中 */
+export interface FittedShape {
+  joint: TorsoJointName;
   /** 在中线上；否则为右侧的 */
   central: boolean;
   blend: number;
-  /** 在肋骨下平切 */
+  /** 在人台的上沿平切 */
   cut: boolean;
   kind: (Ellipsoid | Cone)['kind'];
   /** 椭球：中心、三轴半径；圆锥台：两端点、两端半径 */
   numbers: number[];
 }
 
-/** 下半身人台的腰部弯曲中心。腰头以下随骨盆，上缘随胸廓。 */
-export const LOWER_SPINE = v(0, 1.055, 0.055);
+/** 由真实人体的网格生成的人台（bench/legs.ts、bench/body.ts）：右侧及中线各关节的静止位置，与拟合网格的基本形 */
+export interface FittedForm<J extends TorsoJointName> {
+  joints: Record<J, number[]>;
+  shapes: FittedShape[];
+}
+export type LegData = FittedForm<LegJoint>;
+export type BodyData = FittedForm<Exclude<TorsoJointName, LegJoint | 'pelvis'>>;
 
-export function lowerFigure({ joints, shapes }: LegData, support: number[][] = []): Figure {
+function fittedParts(shapes: FittedShape[], top: Cut): Pick<UpperSpec, 'central' | 'right'> {
   const parts = (central: boolean) =>
     shapes
       .filter((shape) => shape.central === central)
       .map(({ joint, kind, numbers: n, blend, cut }): Part => {
         const [a, b] = [v(n[0], n[1], n[2]), v(n[3], n[4], n[5])];
-        return [joint, kind === 'cone' ? cone(a, b, n[6], n[7]) : ellipsoid(a, b), blend, cut ? RIB_CUT : undefined];
+        return [joint, kind === 'cone' ? cone(a, b, n[6], n[7]) : ellipsoid(a, b), blend, cut ? top : undefined];
       });
-  return build('lower', { ...FEMALE.joints, ...joints, chest: LOWER_SPINE.toArray() }, { central: parts(true), right: parts(false) }, support);
+  return { central: parts(true), right: parts(false) };
 }
 
-function build(half: Half, joints: Record<TorsoJointName, number[]>, { central, right }: Pick<UpperSpec, 'central' | 'right'>, support: number[][] = []): Figure {
+/** 下半身人台的腰部弯曲中心。腰头以下随骨盆，上缘随胸廓。 */
+export const LOWER_SPINE = v(0, 1.055, 0.055);
+
+export function lowerFigure({ joints, shapes }: LegData, support: number[][] = []): Figure {
+  return build({ ...FEMALE.joints, ...joints, chest: LOWER_SPINE.toArray() }, fittedParts(shapes, RIB_CUT), { arms: false, sleeveRoom: 0, mesh: 'legs', center: CENTERS.lower, support });
+}
+
+/** 上半身人台要穿大衣、羽绒服；全身人台只穿单层的纱，手腕半径 25 mm，再留出两层布的间距 */
+const SLEEVE_ROOM = { upper: 0.055, full: 0.035 } as const;
+
+/** 下半身人台到肋骨为止的部分，接上躯干与手臂 */
+export function fullFigure(legs: LegData, { joints, shapes }: BodyData, support: number[][] = []): Figure {
+  const parts = fittedParts([...legs.shapes.filter(({ cut }) => !cut), ...shapes], BODY_NECK_CUT);
+  return build({ pelvis: FEMALE.joints.pelvis, ...joints, ...legs.joints }, parts, { arms: true, sleeveRoom: SLEEVE_ROOM.full, mesh: 'body', center: CENTERS.full, support });
+}
+
+function build(joints: Record<TorsoJointName, number[]>, { central, right }: Pick<UpperSpec, 'central' | 'right'>, { support = [], ...traits }: Pick<Figure, 'arms' | 'sleeveRoom' | 'center' | 'mesh'> & Partial<Pick<Figure, 'support'>>): Figure {
   const rest = TORSO_JOINTS.map((_, i) => {
     const p = new Vector3().fromArray(joints[baseName(i)]);
     return JOINT_SIDE[i] === 'left' ? mirrorX(p) : p;
   });
   return {
-    half,
+    ...traits,
     grounded: support.length > 0,
     support,
-    center: CENTERS[half],
     rest,
     offsets: rest.map((p, i) => (TORSO_PARENT[i] < 0 ? p.clone() : p.clone().sub(rest[TORSO_PARENT[i]]))),
     primitives: [
@@ -229,13 +259,14 @@ function build(half: Half, joints: Record<TorsoJointName, number[]>, { central, 
 }
 
 const LEGS = legs as LegData & { support: number[][] };
-const upperFigure = (spec: UpperSpec) => build('upper', { ...spec.joints, ...LEGS.joints }, spec);
+const upperFigure = (spec: UpperSpec) => build({ ...spec.joints, ...LEGS.joints }, spec, { arms: true, sleeveRoom: SLEEVE_ROOM.upper, mesh: null, center: CENTERS.upper });
 export const FIGURES = {
-  upper: { male: upperFigure(MALE), female: upperFigure(FEMALE) },
+  /** 穿上装的 */
+  upper: { male: upperFigure(MALE), female: upperFigure(FEMALE), full: fullFigure(LEGS, body as BodyData, LEGS.support) } satisfies Record<TopFigure, Figure>,
   lower: lowerFigure(LEGS, LEGS.support),
 };
 
-export function figureFor(half: Half, upper: UpperFigure): Figure {
+export function figureFor(half: Half, upper: TopFigure): Figure {
   return half === 'upper' ? FIGURES.upper[upper] : FIGURES.lower;
 }
 

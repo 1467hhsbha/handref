@@ -91,13 +91,18 @@ function pressed(button: HTMLButtonElement, active: boolean): void {
 
 /** 分段选择器 */
 export function segmented<T extends object, const V>(store: Store<T>, options: Option<T, V>[], bind: Binding<T, V>): HTMLElement {
+  return choices(store, options, bind.get, (value) => store.update((s) => bind.set(s, value)));
+}
+
+/** 与 segmented 相同，选中后交给 choose 处理，不直接写入状态 */
+export function choices<T extends object, const V>(store: Store<T>, options: Option<T, V>[], current: (s: Readonly<T>) => V, choose: (value: V) => void): HTMLElement {
   const buttons = options.map((o) => {
     const b = h('button', { type: 'button' }, text(store, o.label));
     optionTitle(store, b, o);
-    b.addEventListener('click', () => store.update((s) => bind.set(s, o.value)));
+    b.addEventListener('click', () => choose(o.value));
     return b;
   });
-  watch(store, (s) => buttons.forEach((b, i) => pressed(b, options[i].value === bind.get(s))));
+  watch(store, (s) => buttons.forEach((b, i) => pressed(b, options[i].value === current(s))));
   return h('div', { class: 'segmented', role: 'group' }, ...buttons);
 }
 

@@ -1,7 +1,8 @@
 import type { AppState } from '../state';
+import type { UpperFigure } from '../torso/figures';
 import { presetSeat } from '../torso/presets';
 import type { ClothShape, DressOptions } from './clothProtocol';
-import { womenOnly, type GarmentKind } from './garments';
+import { figureFixed, type GarmentKind } from './garments';
 import type { WindState } from './Wind';
 
 /** 同款一份自动记录，手动存档按名称区分。两者都只保存求解顶点，不保存显示网格和速度。 */
@@ -22,18 +23,15 @@ export function applyRecord(s: AppState, record: ClothRecord): void {
   const { options, angles, presetId, seat, wind } = record;
   if (subject === 'hands') return;
   if (subject === 'upper') {
-    if (!womenOnly(options.kind)) g.upperFigure = options.upperFigure;
+    if (!figureFixed(options.kind)) g.upperFigure = options.upperFigure as UpperFigure;
     if (options.kind === 'shirt') {
       g.fit = options.fit;
       g.sleeve = options.sleeve;
       g.unbuttoned = options.unbuttoned;
     }
-  } else {
-    if (options.kind === 'pleated') g.pleatedLength = options.pleatedLength;
-    g.wind = { ...wind };
-  }
+  } else if (options.kind === 'pleated') g.pleatedLength = options.pleatedLength;
   g.tuning[options.kind] = { ...options.tuning };
-  Object.assign(g[subject], { angles: angles.slice(), presetId, seat: seat ? presetSeat(seat) : null });
+  Object.assign(g[subject], { angles: angles.slice(), presetId, wind: { ...wind }, seat: seat ? presetSeat(seat) : null });
   g.held = false;
   g.pulling = false;
 }

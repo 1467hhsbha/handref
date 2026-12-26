@@ -299,7 +299,7 @@ export class PoseHandles {
     const eye = this.space.toBody(this.figure, this.camera.position, new Vector3());
     return (e) => {
       const pointer = this.space.toBody(this.figure, this.pointerOn(plane, e).add(offset), new Vector3());
-      const target = follow(at, pivot, eye, pointer, this.figure.half === 'upper');
+      const target = follow(at, pivot, eye, pointer, this.figure.arms);
       return reach(this.figure, handle, start, this.dressed.angles, target, this.dressed.seat);
     };
   }

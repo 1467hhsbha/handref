@@ -101,7 +101,7 @@ export class ClothSimulation {
     const pinned = openNeck
       ? mesh.pinned.map((fixed, i) => fixed && positions[3 * i + 2] < TORSO_AXIS_Z && Math.abs(positions[3 * i]) <= cell ? 1 : 0)
       : mesh.pinned;
-    this.solver = new ClothSolver(gpu, { ...mesh, collarStart: garment.positions.length / 3, pinned, fabric, open, grounded: mesh.figure.grounded, backstop: this.guards.depth });
+    this.solver = new ClothSolver(gpu, { ...mesh, collarStart: garment.positions.length / 3, pinned, fabric, open, grounded: mesh.figure.grounded, arms: mesh.figure.arms, backstop: this.guards.depth });
     this.wind = new Wind(fabric.density, mesh.positions.length);
     this.next = createFrames(mesh.figure);
     const { selfDistance } = this.solver;

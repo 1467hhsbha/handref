@@ -77,6 +77,23 @@ fn pointSegmentDistance(p: vec3f, a: vec3f, b: vec3f) -> f32 {
   return length(p - a - u * clamp(dot(p - a, u) / dot(u, u), 0.0, 1.0));
 }
 
+/** 线段 ab 上离 p 最近的点在 b 端的权重 */
+fn nearestOnSegment(p: vec3f, a: vec3f, b: vec3f) -> f32 {
+  let u = b - a;
+  return clamp(dot(p - a, u) / dot(u, u), 0.0, 1.0);
+}
+
+/** 三角形上离 p 最近的点的重心坐标 */
+fn nearestOnTriangle(p: vec3f, a: vec3f, b: vec3f, c: vec3f) -> vec3f {
+  let g = faceGap(p, a, b, c, true);
+  if (g.valid) { return -g.weight.yzw; }
+  let s = vec3f(nearestOnSegment(p, a, b), nearestOnSegment(p, b, c), nearestOnSegment(p, c, a));
+  let d = vec3f(distance(p, mix(a, b, s.x)), distance(p, mix(b, c, s.y)), distance(p, mix(c, a, s.z)));
+  if (d.x <= d.y && d.x <= d.z) { return vec3f(1.0 - s.x, s.x, 0.0); }
+  if (d.y <= d.z) { return vec3f(0.0, 1.0 - s.y, s.y); }
+  return vec3f(s.z, 0.0, 1.0 - s.z);
+}
+
 /** 点到三角形的距离 */
 fn triangleDistance(p: vec3f, a: vec3f, b: vec3f, c: vec3f) -> f32 {
   let g = faceGap(p, a, b, c, true);

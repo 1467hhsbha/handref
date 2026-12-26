@@ -86,7 +86,7 @@ export const ja: Messages = {
   },
   garment: {
     title: '衣服',
-    kinds: { shirt: 'シャツ', coat: 'コート', down: 'ダウン', yukata: '浴衣', pleated: 'プリーツ', skirt: 'ロングスカート', trousers: 'スラックス', yukataSkirt: '浴衣' },
+    kinds: { shirt: 'シャツ', coat: 'コート', down: 'ダウン', yukata: '浴衣', daxiushan: '大袖衫', pleated: 'プリーツ', skirt: 'ロングスカート', trousers: 'スラックス', yukataSkirt: '浴衣' },
     figure: 'タイプ',
     figures: { male: 'メンズ', female: 'レディース' },
     fit: 'シルエット',

@@ -1,6 +1,6 @@
 import { MathUtils } from 'three';
 import { HALVES, UPPER_FIGURES, type Half } from '../torso/figures';
-import { KINDS, PLEATED_LENGTH, DEFAULT_PLEATED_LENGTH, SHARPNESS_RANGE, SHIRT_BUTTONS, SHIRT_FITS, SLEEVE_LENGTH, STIFFNESS_RANGE, womenOnly } from '../garment/garments';
+import { KINDS, PLEATED_LENGTH, DEFAULT_PLEATED_LENGTH, SHARPNESS_RANGE, SHIRT_BUTTONS, SHIRT_FITS, SLEEVE_LENGTH, STIFFNESS_RANGE, figureFixed, type GarmentKind } from '../garment/garments';
 import { ANGLE_LOWER, ANGLE_UPPER, JOINT_DOFS, type DofKind } from '../hand/joints';
 import { POSE_PRESETS } from '../hand/presets';
 import { FINGERS, FINGER_CHAINS, JOINTS, jointIndex, type Finger } from '../hand/skeleton';
@@ -27,11 +27,13 @@ import {
 import { TORSO_LOWER, TORSO_UPPER, jointDofs } from '../torso/joints';
 import { TORSO_PRESETS } from '../torso/presets';
 import { ARM_JOINTS, LEG_JOINTS, SIDES as TORSO_SIDES, limbName, baseName, torsoJoint } from '../torso/skeleton';
-import { button, chips, foldout, group, h, row, section, segmented, showWhen, slider, swatches, text, toggle, watch, type Binding, type Label } from './controls';
+import { button, chips, choices, foldout, group, h, row, section, segmented, showWhen, slider, swatches, text, toggle, watch, type Binding, type Label } from './controls';
 import { lightBox } from './LightBox';
 import { WIND_FROM, WIND_SPEED } from '../garment/Wind';
 
 export interface PanelActions {
+  /** 换一件衣服：它的人台可能要先下载 */
+  wear(half: Half, kind: GarmentKind): void;
   toggleCamera(): void;
   pressFreeze(): void;
   /** 在 store.update 的草稿上定格当前追踪到的手 */
@@ -49,7 +51,7 @@ const isHands = (s: Readonly<AppState>) => s.subject === 'hands';
 
 /**
  * 右侧控制面板：姿势的来源在最上（手：摄像头；人台：姿势预设与微调），
- * 其余按「模型（手）/ 衣服 → 风（下装）→ 手型（手）→ 着色 → 光照 → 视角」的顺序
+ * 其余按「模型（手）/ 衣服 → 风 → 手型（手）→ 着色 → 光照 → 视角」的顺序
  */
 export function createPanel(store: S, actions: PanelActions, cameraError: HTMLElement): HTMLElement {
   const panel = h(
@@ -59,7 +61,7 @@ export function createPanel(store: S, actions: PanelActions, cameraError: HTMLEl
     ...HALVES.map((half) => showWhen(store, torsoPoseSection(store, half), (s) => s.subject === half)),
     showWhen(store, modelSection(store), isHands),
     showWhen(store, garmentSection(store, actions), isGarment),
-    showWhen(store, windSection(store), (s) => s.subject === 'lower'),
+    ...HALVES.map((half) => showWhen(store, windSection(store, half), (s) => s.subject === half)),
     showWhen(store, poseSection(store, actions), isHands),
     shadingSection(store),
     lightSection(store),
@@ -127,11 +129,7 @@ function garmentSection(store: S, actions: PanelActions): HTMLElement {
     bind((g) => g.upperFigure, (g, v) => (g.upperFigure = v)),
   );
   const kindOf = (half: Half) =>
-    segmented(
-      store,
-      KINDS[half].map((value) => ({ value, label: tr((m) => m.garment.kinds[value]) })),
-      bind((g) => g[half].kind, (g, v) => (g[half].kind = v)),
-    );
+    choices(store, KINDS[half].map((value) => ({ value, label: tr((m) => m.garment.kinds[value]) })), (s) => s.garment[half].kind, (kind) => actions.wear(half, kind));
   const fit = segmented(
     store,
     SHIRT_FITS.map((value) => ({ value, label: tr((m) => m.garment.fits[value]) })),
@@ -180,7 +178,7 @@ function garmentSection(store: S, actions: PanelActions): HTMLElement {
   );
   return section(store, 'garment', tr((m) => m.garment.title), [
     ...HALVES.map((half) => showWhen(store, kindOf(half), (s) => s.subject === half)),
-    showWhen(store, row(store, tr((m) => m.garment.figure), upperFigure), (s) => s.subject === 'upper' && !womenOnly(s.garment.upper.kind)),
+    showWhen(store, row(store, tr((m) => m.garment.figure), upperFigure), (s) => s.subject === 'upper' && !figureFixed(s.garment.upper.kind)),
     showWhen(store, group(
       row(store, tr((m) => m.garment.fit), fit),
       row(store, tr((m) => m.garment.unbutton), unbutton),
@@ -196,18 +194,18 @@ function garmentSection(store: S, actions: PanelActions): HTMLElement {
   ]);
 }
 
-/** 风：风速、吹来的方向；风中的裙摆一直在动，定格后停在这一刻，慢慢画 */
-function windSection(store: S): HTMLElement {
+/** 风：风速、吹来的方向；风中的衣服一直在动，定格后停在这一刻，慢慢画 */
+function windSection(store: S, half: Half): HTMLElement {
   const speed = slider(
     store,
     tr((m) => m.wind.speed),
     { ...WIND_SPEED, step: 0.5, format: (v) => `${v.toFixed(1)} m/s`, ends: [tr((m) => m.wind.calm), tr((m) => m.wind.strong)] },
-    { get: (s) => s.garment.wind.speed, set: (s, v) => alterGarment(s, (garment) => (garment.wind.speed = v)) },
+    { get: (s) => s.garment[half].wind.speed, set: (s, v) => alterGarment(s, (garment) => (garment[half].wind.speed = v)) },
   );
   const azimuth = segmented(
     store,
     WIND_FROM.map(({ id, azimuth: value }) => ({ value, label: tr((m) => m.wind.from[id]) })),
-    { get: (s) => s.garment.wind.azimuth, set: (s, v) => alterGarment(s, (garment) => (garment.wind.azimuth = v)) },
+    { get: (s) => s.garment[half].wind.azimuth, set: (s, v) => alterGarment(s, (garment) => (garment[half].wind.azimuth = v)) },
   );
   const held = toggle(store, tr((m) => m.wind.hold), {
     get: (s) => s.garment.held,
@@ -218,7 +216,7 @@ function windSection(store: S): HTMLElement {
   });
   return section(store, 'wind', tr((m) => m.wind.title), [
     speed,
-    showWhen(store, group(row(store, tr((m) => m.wind.direction), azimuth), held), (s) => s.garment.wind.speed > 0),
+    showWhen(store, group(row(store, tr((m) => m.wind.direction), azimuth), held), (s) => s.garment[half].wind.speed > 0),
   ]);
 }
 

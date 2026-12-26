@@ -19,7 +19,7 @@
     "bench-occlusion": "node scripts/bench-occlusion.mjs photos",
     "bench-recording": "node scripts/bench-occlusion.mjs recording",
     "learn-pose-prior": "node scripts/learn-pose-prior.mjs",
-    "fit-legs": "node scripts/fit-legs.mjs"
+    "fit-forms": "node scripts/fit-forms.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",

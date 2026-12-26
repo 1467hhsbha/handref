@@ -1,9 +1,10 @@
 import { MathUtils, SplineCurve, Vector2, Vector3 } from 'three';
 import type { BodyShape } from '../torso/bodyShape';
-import { limbName, torsoJoint, type TorsoFrames } from '../torso/skeleton';
+import type { TorsoFrames } from '../torso/skeleton';
 import { stitch, type FlatPiece, type FlatSide, type XY } from './flatCut';
 import type { RobeSpec } from './garments';
 import type { Sewn } from './panelMesh';
+import { ShoulderRidge } from './ridge';
 
 /**
  * 二部式浴衣的上衣：身頃左右各一（前后连裁，肩上没有缝）、衽、袖、一条衿，另加作り帯（帯身、羽根、结）。
@@ -127,7 +128,6 @@ export function draftRobe(spec: RobeSpec, body: BodyShape, frames: TorsoFrames):
   const ring = new WaistRing(waist.half, waist.z);
   /** 脇止まり离肩山的距离：以下前后身头缝在一起，以上开着（身八つ口） */
   const gapEnd = attach + cut.gap;
-  const shoulder = frames.p[torsoJoint(limbName('shoulder', 'left'))], wrist = frames.p[torsoJoint(limbName('wrist', 'left'))];
 
   /** 补正过的人台：腰上垫成圆筒，帯的上沿以上渐渐收回身体里 */
   const padded = (x: number, y: number, z: number): number => {
@@ -156,22 +156,7 @@ export function draftRobe(spec: RobeSpec, body: BodyShape, frames: TorsoFrames):
     return p;
   };
 
-  // 肩山：从颈侧沿肩、手臂的上缘往外，按弧长取点
-  const crest: Vector3[] = [];
-  const along = [cut.neck];
-  for (let x = NECK_SIDE; x < 0.8; x += 0.01) {
-    const t = Math.max((x - shoulder.x) / (wrist.x - shoulder.x), 0);
-    const p = new Vector3(x, 1.7, lerp(shoulder.z, wrist.z, t));
-    if (t <= 0.9) {
-      for (let k = 0; k < 60; k++) p.y -= body.distance(p.x, p.y, p.z) - EASE;
-    } else p.y = crest[crest.length - 1].y + (wrist.y - shoulder.y) / (wrist.x - shoulder.x) * 0.01;
-    if (crest.length) along.push(along[along.length - 1] + p.distanceTo(crest[crest.length - 1]));
-    crest.push(p);
-  }
-  const ridge = (x: number): Vector3 => {
-    const k = Math.max(along.findIndex((v) => v > x), 1);
-    return crest[k - 1].clone().lerp(crest[k], (x - along[k - 1]) / (along[k] - along[k - 1]));
-  };
+  const ridge = new ShoulderRidge(body, frames, { neckSide: NECK_SIDE, from: cut.neck, reach: 0.8, ease: EASE });
   const neckBack = (() => {
     const p = new Vector3(0, NAPE.y, -0.3);
     for (let k = 0; k < 60; k++) p.z += body.distance(p.x, p.y, p.z);
@@ -206,12 +191,12 @@ export function draftRobe(spec: RobeSpec, body: BodyShape, frames: TorsoFrames):
     }
     const onWaist = ring.at(half * s, [waist.half[0] + lift, waist.half[1] + lift], obi.top);
     let from: Vector3, start = 0;
-    if (x >= cut.neck) from = ridge(x);
-    else if (front) from = new Vector3(crest[0].x * x / cut.neck, crest[0].y, lerp(crest[0].z, 0.02, smooth(cut.neck - x, 0, TIP_INSET)));
+    if (x >= cut.neck) from = ridge.at(x);
+    else if (front) from = new Vector3(ridge.start.x * x / cut.neck, ridge.start.y, lerp(ridge.start.z, 0.02, smooth(cut.neck - x, 0, TIP_INSET)));
     else {
       // 衿肩明き：从颈侧绕到离开颈后的后中
       const angle = (x / cut.neck) * Math.PI / 2;
-      from = new Vector3(crest[0].x * Math.sin(angle), lerp(NAPE.y, crest[0].y, Math.sin(angle)), lerp(crest[0].z, neckBack, Math.cos(angle)));
+      from = new Vector3(ridge.start.x * Math.sin(angle), lerp(NAPE.y, ridge.start.y, Math.sin(angle)), lerp(ridge.start.z, neckBack, Math.cos(angle)));
       start = cut.setBack * Math.cos(angle);
     }
     from.x *= half;
@@ -250,7 +235,7 @@ export function draftRobe(spec: RobeSpec, body: BodyShape, frames: TorsoFrames):
 
   /** 袖子：绕过手臂垂下的平口袋，前后两层往下收到袖下缝。face：1 为前，−1 为后 */
   const hang = (half: 1 | -1, face: number, x: number, depth: number): Vector3 => {
-    const p = ridge(x);
+    const p = ridge.at(x);
     const turn = Math.min(depth / ARM, Math.PI / 2), rest = depth - turn * ARM;
     const open = Math.max(1 - (rest / (drop - ARM * Math.PI / 2)) ** 4, 0);
     return p.set(half * p.x, p.y - ARM * (1 - Math.cos(turn)) - rest, p.z + face * ARM * Math.sin(turn) * open);

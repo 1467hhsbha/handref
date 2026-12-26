@@ -1,13 +1,16 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { downloadFiles, publicFile } from '../core/download';
 import { buildHandAsset, type HandAsset } from '../hand/HandAsset';
-import type { Subject } from '../state';
-import { buildLegForm, type LegForm } from '../torso/dressForm';
+import { buildSkinnedForm, type SkinnedForm } from '../torso/dressForm';
+import type { FormName } from '../torso/figures';
 
-/** 上装由参数生成。手与下装只保留已解析成功的模型，切换时取消尚未完成的下载。 */
+/** 画面要用的模型文件（public/models/ 下的文件名）：手，或蒙皮的人台 */
+export type ModelName = 'hand-right' | FormName;
+
+/** 只保留已解析成功的模型，切换时取消尚未完成的下载。上半身人台由参数生成，不用下载。 */
 export class SubjectModels {
   private handAsset?: HandAsset;
-  private legForm?: LegForm;
+  private readonly forms = new Map<FormName, SkinnedForm>();
   private request?: AbortController;
 
   get hand(): HandAsset {
@@ -15,25 +18,25 @@ export class SubjectModels {
     return this.handAsset;
   }
 
-  get legs(): LegForm {
-    if (!this.legForm) throw new Error('Leg model is not ready');
-    return this.legForm;
+  form(name: FormName): SkinnedForm {
+    const form = this.forms.get(name);
+    if (!form) throw new Error(`Model ${name} is not ready`);
+    return form;
   }
 
-  /** 只有最新的一次选择可以切换画面或报告错误。 */
-  async prepare(subject: Subject): Promise<boolean> {
+  /** 准备好画面要用的模型，null 为不需要。只有最新的一次选择可以切换画面或报告错误。 */
+  async prepare(name: ModelName | null): Promise<boolean> {
     this.request?.abort();
     this.request = undefined;
-    if (subject === 'upper' || (subject === 'hands' ? this.handAsset : this.legForm)) return true;
+    if (!name || (name === 'hand-right' ? this.handAsset : this.forms.has(name))) return true;
     const request = new AbortController();
     this.request = request;
     try {
-      const model = publicFile(subject === 'hands' ? 'models/hand-right.glb' : 'models/legs.glb');
-      const [bytes] = await downloadFiles([model], undefined, request.signal);
+      const [bytes] = await downloadFiles([publicFile(`models/${name}.glb`)], undefined, request.signal);
       const { scene } = await new GLTFLoader().parseAsync(bytes.buffer, '');
       if (request.signal.aborted) return false;
-      if (subject === 'hands') this.handAsset = buildHandAsset(scene);
-      else this.legForm = buildLegForm(scene);
+      if (name === 'hand-right') this.handAsset = buildHandAsset(scene);
+      else this.forms.set(name, buildSkinnedForm(scene, name));
       return true;
     } catch (error) {
       if (request.signal.aborted) return false;

@@ -11,7 +11,8 @@ export const ARC_STEP = MathUtils.degToRad(4);
 
 /** 扭转的圆环的半径（米）：套在躯干、手臂、腿外面，羽绒服的袖子也在环里 */
 const TRUNK_RING = 0.25;
-const LIMB_RING = { upper: 0.1, lower: 0.14 };
+const ARM_RING = 0.1;
+const LEG_RING = 0.14;
 /** 圆环套在骨头的什么位置：从关节往末端的比例。离末端的圆点远一些，不压着那里的圆弧与文字 */
 const RING_AT = 0.3;
 /** 整圈圆环的点数 */
@@ -37,7 +38,7 @@ export function draggedPoint(figure: Figure, { joint, end }: Handle, angles: Tor
   const { p, q } = torsoFrames(figure, angles, seat);
   const facing = eye.clone().sub(p[joint]).applyQuaternion(q[joint].clone().invert()).setY(0);
   const central = (CENTRAL_JOINTS as readonly string[]).includes(baseName(joint));
-  return { joint, offset: facing.setLength(central ? TRUNK_RING : LIMB_RING[figure.half]).setY(figure.offsets[TORSO_CHILD[joint]].y * RING_AT) };
+  return { joint, offset: facing.setLength(central ? TRUNK_RING : figure.arms ? ARM_RING : LEG_RING).setY(figure.offsets[TORSO_CHILD[joint]].y * RING_AT) };
 }
 
 /** 点绕所在关节自身的轴（Y）转一整圈：圆环，首尾相接 */

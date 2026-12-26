@@ -12,7 +12,7 @@ const REACH = 0.04;
  */
 export class BodyContacts {
   /** 各点本帧接触的人台部位掩码，0 表示无接触。细分布面沿用同一组部位。 */
-  readonly touched: Uint32Array;
+  readonly touched: Float64Array;
   /** 切平面（每点 4 个数）：外法线与偏移，离人台的距离 = normal·x + offset + (1 − t)·normal·sweep，t 为子步在一帧中的位置 */
   readonly planes: Float32Array<ArrayBuffer>;
   /** 每点 4 个数：那里的人台表面在一帧内的位移 sweep、会不会碰到（0 或 1） */
@@ -24,7 +24,7 @@ export class BodyContacts {
     private readonly thickness: number,
     private readonly push: number,
   ) {
-    this.touched = new Uint32Array(pinned.length);
+    this.touched = new Float64Array(pinned.length);
     this.planes = new Float32Array(pinned.length * 4);
     this.sweeps = new Float32Array(pinned.length * 4);
   }

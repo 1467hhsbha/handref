@@ -1,5 +1,6 @@
 import { GARMENT_KINDS, defaultTuning, type FabricTuning, type GarmentKind } from '../garment/garments';
 import type { ClothRecord } from '../garment/clothArchive';
+import { CALM, type WindState } from '../garment/Wind';
 import { torsoAnglesById } from '../torso/presets';
 import { rewriteCloths, rewriteSettings } from './rewrite';
 
@@ -34,13 +35,22 @@ function presetAngles(record: ClothRecord): boolean {
   return true;
 }
 
+/** 原来只有下装吹风，风存在 garment 上；现在上下装各存各的，上衣从无风开始。返回是否有改动 */
+function windPerHalf(garment: { wind?: WindState; upper: { wind: WindState }; lower: { wind: WindState } }): boolean {
+  if (!garment.wind) return false;
+  garment.lower.wind = garment.wind;
+  garment.upper.wind = { ...CALM };
+  delete garment.wind;
+  return true;
+}
+
 /**
  * 在读取任何本地数据之前调用，不必等它完成：设置在返回前已同步转好；布形的写事务最先创建，
  * IndexedDB 会让之后的读取排在它后面。入口若用顶层 await 等待，打包会把摄像头识别库并进首页的静态依赖。
  */
 export async function migrateStoredData(): Promise<void> {
   const results = await Promise.allSettled([
-    rewriteSettings(({ garment }) => [sleevePosition(garment), newGarments(garment)].includes(true)),
+    rewriteSettings(({ garment }) => [sleevePosition(garment), newGarments(garment), windPerHalf(garment)].includes(true)),
     rewriteCloths((record) => [sleevePosition(record.options, record.options.kind === 'shirt'), presetAngles(record)].includes(true)),
   ]);
   // 浏览器禁用站点存储或记录损坏时，仍允许打开工具
