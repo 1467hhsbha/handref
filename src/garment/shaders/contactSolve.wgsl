@@ -1,5 +1,5 @@
 // 自碰撞：每子步把近于 distance 的两层布推开，并保证布面不互相穿过。
-// 各接触并行计算，推开的位移先用定点整数累加到各顶点（原子加，与先后无关，结果可重复），再取平均、一起移动
+// 各接触并行计算，推开的位移先用定点整数累加到各顶点（原子加，与先后无关，结果可重复），再取加权平均、一起移动
 
 // 按布点数直接派发，避免每轮接触求解都要间接派发。接触数可能远多于布点数，
 // 每个线程以整个网格的线程数为步长遍历，覆盖所有已登记的接触与穿插。
@@ -14,7 +14,7 @@ const GROUP_SIZE = 64u;
 @group(0) @binding(14) var<storage, read_write> led: array<vec4f>;
 @group(0) @binding(4) var<storage, read> contacts: array<vec4u>;
 @group(0) @binding(5) var<storage, read> counts: vec2u;
-/** 各顶点累加的位移（定点）与推它的接触个数 */
+/** 各顶点累加的位移（定点）与推它的接触的权重之和 */
 @group(0) @binding(6) var<storage, read_write> sum: array<atomic<i32>>;
 /** 各顶点这一子步相对 led 最多移动多远（定点） */
 @group(0) @binding(7) var<storage, read_write> bound: array<atomic<u32>>;
@@ -47,13 +47,15 @@ const SHARE = 0.9;
 const DRIFT = 0.2;
 /** 边与三角形平面夹角正弦的下限，见 untangle */
 const GRAZING = 0.2;
+/** 快碰到的接触在平均时最多顶这么多个间隙正常的接触，见 pushContact */
+const URGENT = 32.0;
 
-fn accumulate(v: u32, by: vec3f, unit: f32) {
-  let q = vec3i(round(by * unit));
+fn accumulate(v: u32, by: vec3f, unit: f32, weight: i32) {
+  let q = vec3i(round(by * unit)) * weight;
   atomicAdd(&sum[v * 4u], q.x);
   atomicAdd(&sum[v * 4u + 1u], q.y);
   atomicAdd(&sum[v * 4u + 2u], q.z);
-  atomicAdd(&sum[v * 4u + 3u], 1);
+  atomicAdd(&sum[v * 4u + 3u], weight);
 }
 
 /** 取出累加的平均位移，清零 */
@@ -117,7 +119,7 @@ fn followContact(c: u32) {
   let fixed = dot(pinned, vec4f(1.0));
   let share = select(vec4f(0.25), pinned / max(fixed, 1.0), fixed > 0.0);
   let together = led[v.x].xyz * share.x + led[v.y].xyz * share.y + led[v.z].xyz * share.z + led[v.w].xyz * share.w;
-  for (var k = 0u; k < 4u; k++) { if (pinned[k] == 0.0) { accumulate(v[k], (together - led[v[k]].xyz) * (1.0 - room / apart), FIXED); } }
+  for (var k = 0u; k < 4u; k++) { if (pinned[k] == 0.0) { accumulate(v[k], (together - led[v[k]].xyz) * (1.0 - room / apart), FIXED, 1); } }
 }
 
 // 布层共同位移与分离位移必须遵守同一个坐板接触面，否则自碰撞的行程限制会把布压回板内。
@@ -232,7 +234,10 @@ fn pushContact(c: u32) {
   let depth = contactResponse(mobility) * min(recovery - gap.distance, max(limit - gap.distance, elastic));
   if (depth <= 0.0) { return; }
   touching[c] = gap.weight;
-  for (var k = 0u; k < 4u; k++) { if (w[k] > 0.0) { accumulate(v[k], gap.normal * (w[k] * gap.weight[k] * depth / total), FIXED); } }
+  // 褶角压皱时，一点同时被几层布往不同方向推。间隙越小权重越大：若一律平均，推力互相抵消，快碰到的一对会被越压越近。
+  // 而每子步只许走剩余间隙的一部分（boundMoves），间隙趋近于 0 后就再也推不开，直到舍入误差让布翻到另一侧
+  let urgency = i32(clamp(spacing / max(abs(before.w), 1e-9), 1.0, URGENT));
+  for (var k = 0u; k < 4u; k++) { if (w[k] > 0.0) { accumulate(v[k], gap.normal * (w[k] * gap.weight[k] * depth / total), FIXED, urgency); } }
 }
 
 // 解开已经穿插的地方（Volino 2006「Resolving Surface Collisions through Intersection Contour Minimization」）：
@@ -271,9 +276,9 @@ fn untangleCrossing(c: u32) {
   let total = a.w * (1.0 - hit.s) * (1.0 - hit.s) + b.w * hit.s * hit.s + dot(vec3f(x[f.x].w, x[f.y].w, x[f.z].w), hit.weight * hit.weight);
   if (l < 1e-9 || total == 0.0) { return; }
   let by = g * (params.untangle / (l * total));
-  accumulate(e.x, by * (a.w * (1.0 - hit.s)), FIXED);
-  accumulate(e.y, by * (b.w * hit.s), FIXED);
-  for (var k = 0u; k < 3u; k++) { accumulate(f[k], -by * (x[f[k]].w * hit.weight[k]), FIXED); }
+  accumulate(e.x, by * (a.w * (1.0 - hit.s)), FIXED, 1);
+  accumulate(e.y, by * (b.w * hit.s), FIXED, 1);
+  for (var k = 0u; k < 3u; k++) { accumulate(f[k], -by * (x[f[k]].w * hit.weight[k]), FIXED, 1); }
 }
 
 /** p 离 center 超过 radius 时拉回到这么远 */
@@ -326,7 +331,7 @@ fn dampContact(c: u32) {
   }
   relative *= contactResponse(contactMobility(w, k));
   let total = dot(w, k * k);
-  for (var i = 0u; i < 4u; i++) { if (w[i] > 0.0) { accumulate(v[i], -relative * (w[i] * k[i] / total), FIXED_SPEED); } }
+  for (var i = 0u; i < 4u; i++) { if (w[i] > 0.0) { accumulate(v[i], -relative * (w[i] * k[i] / total), FIXED_SPEED, 1); } }
 }
 
 @compute @workgroup_size(GROUP_SIZE)

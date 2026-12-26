@@ -61,6 +61,15 @@ export interface GarmentMesh extends ClothPattern {
   lap: Lap | null;
 }
 
+/** 网格的编号，存档凭它认出是不是同一张网格。比较坐标和连接关系：仅顶点数相等，仍可能是编号不同的两张网格 */
+export function patternId({ index, positions }: Pick<GarmentMesh, 'index' | 'positions'>): number {
+  let hash = 2166136261;
+  for (const values of [index, new Uint32Array(positions.buffer, positions.byteOffset, positions.length)]) {
+    for (const word of values) hash = Math.imul(hash ^ word, 16777619);
+  }
+  return hash;
+}
+
 /** 贴身的衣服各点离锚点（蒙皮跟随人台的位置）的最大距离（米） */
 export const TETHER = 0.12;
 

@@ -134,20 +134,26 @@ fn clearGrid(@builtin(global_invocation_id) id: vec3u) {
   atomicStore(&grid.buckets[id.x].radius, 0u);
 }
 
+/** 一帧开头忘掉上一帧的穿插，之后由 findCrossings 重新登记 */
+@compute @workgroup_size(64)
+fn clearCrossings(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= params.vertexCount) { return; }
+  if (id.x == 0u) { atomicStore(&counts.crossings, 0u); }
+  atomicStore(&flags[id.x], 0u);
+}
+
 @compute @workgroup_size(64)
 fn gridVertices(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
   if (i >= params.vertexCount) { return; }
   // 登记顶点时只写本点的预测，接触计数到后续派发才会用到，无需单独同步。
-  if (i == 0u) {
-    atomicStore(&counts.contacts, 0u);
-    atomicStore(&counts.crossings, 0u);
-  }
+  if (i == 0u) { atomicStore(&counts.contacts, 0u); }
   let together = led[i].xyz * params.searchInterval;
   let own = velocity[i].xyz * params.h * params.searchInterval - together;
   moves[i] = Move(together, own * min(1.0, params.travel / max(length(own), 1e-12)));
   searched[i] = x[i];
-  atomicStore(&flags[i], 0u);
+  // 穿插每帧只查一次，它的标记留给这一帧里后面几次查找
+  atomicAnd(&flags[i], TANGLED);
   enroll(i, cellOf(x[i].xyz, params.vertexCell), 0.0);
 }
 

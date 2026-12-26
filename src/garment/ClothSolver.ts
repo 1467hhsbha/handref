@@ -25,7 +25,7 @@ const MESH_SHARE = 0.45;
  */
 const CONTACT_SLACK = 0.003;
 /**
- * 布移动这么远（米）就重新找一遍可能碰到的布，最快每子步一遍；再快的布每子步也只走这么远。
+ * 布移动这么远（米）就重新找一遍可能碰到的布，最快每子步一遍（或 Fabric.searchInterval）；再快的布在两遍之间也只走这么远。
  * 查找的范围随它变大：范围大了，平整的布上相邻的格子也都算进来，接触成倍增加，反而更慢，还会超过接触缓冲容量
  */
 const MAX_TRAVEL = 0.004;
@@ -135,7 +135,7 @@ export interface ClothInput extends ClothPattern {
  *   2. 推开：普通布面按 selfDistance 推开，重叠的门襟在扣脚压力下可压缩到压实间距；
  *   3. 上限：每个点在一个子步里（相对人台带着走的位移）最多移动到离最近那层布的一半，两层布相向而行也碰不到
  *      （Chen 2025「Offset Geometric Contact」的思路），于是每个子步结束时都没有穿插；
- *   4. 解缠：动作太猛时仍会漏进去几处，那里的接触暂停，改为沿交线缩短的方向慢慢退出来。
+ *   4. 解缠：动作太猛时仍会漏进去几处，那里的接触暂停，改为沿交线缩短的方向慢慢退出来。每帧开头查一次。
  *
  * 拉伸、弯曲约束按互不共用顶点分组（clothTopology.ts），组内并行、组间依次。一帧的全部子步一次提交，算完读回位置与速度。
  * step 等这一帧算完；stream 提交这一帧后只等上一帧，显卡不必空等 CPU 准备下一帧。
@@ -367,7 +367,9 @@ export class ClothSolver {
     // 有腿的人台、凳面还会顶着布走，见 bodyContact.wgsl 的 lead
     const lead = this.grounded && (rise !== 0 || !body.stationary);
     const speed = Math.max(gripSpeed, this.speed(substeps), lead ? Math.max(body.moved, Math.abs(rise)) / duration : 0);
-    const interval = Math.min(Math.max(Math.floor(MAX_TRAVEL / (speed * SUBSTEP)), 1), substeps);
+    // 拖动要跟手，不受面料的查找间隔限制
+    const shortest = grip ? 1 : this.fabric.searchInterval ?? 1;
+    const interval = Math.min(Math.max(Math.floor(MAX_TRAVEL / (speed * SUBSTEP)), shortest), substeps);
     const travel = Math.min(speed * SUBSTEP * interval + CONTACT_SLACK, MAX_TRAVEL);
     this.upload(substeps, interval, travel, gravity, body, gripSpeed * duration);
     if (grip && grip !== 'lift') this.device.queue.writeBuffer(this.buffers.grip, 0, grip);
@@ -499,10 +501,12 @@ export class ClothSolver {
           run(passes.followDrag, count);
           sweep(passes.transport);
         }
+        if (s === 0) run(passes.clearCrossings, count);
         buildGrid(passes.gridVertices, count);
         run(passes.findCrowded, count);
         buildGrid(passes.gridFaces, faceCount);
-        run(passes.findCrossings, SEARCH_LANES * edgeCount);
+        // 接触守住时不会有新的穿插，漏进去的也要许多帧才退得出来，不必每次查找都把所有边和三角形求交一遍
+        if (s === 0) run(passes.findCrossings, SEARCH_LANES * edgeCount);
         run(passes.findFaceContacts, SEARCH_LANES * count);
         buildGrid(passes.gridEdges, edgeCount);
         run(passes.findEdgeContacts, SEARCH_LANES * edgeCount);
@@ -777,6 +781,7 @@ export class ClothSolver {
     return {
       buttons,
       release,
+      clearCrossings: bind('clearCrossings'),
       clearGrid: bind('clearGrid'),
       allocateGrid: bind('allocateGrid'),
       packGrid: bind('packGrid'),

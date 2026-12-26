@@ -34,6 +34,8 @@ import { COMPRESSED_GAP, PLACKET_GAP, SHANK_LENGTH, SLOT_HALF, SLOT_RADIUS, SHAN
 import { loadTestLegs } from './assets';
 import { gpu } from './gpu';
 import { selfCrossings } from './selfIntersection';
+import { coarserTrousers } from '../src/migrate/trousers';
+import type { ClothRecord } from '../src/garment/clothArchive';
 
 /** 不特别说明时用的人台 */
 const BODY = FIGURES.upper.female;
@@ -1662,6 +1664,31 @@ describe('服装预设起步和布料拉扯', () => {
     }
   });
 
+  it('旧西裤存档换到布点减半的网格上，布不被扯长，新模拟可直接恢复，再迁移一遍不改动', async () => {
+    const spec = garmentSpec('trousers', 'regular', 'female'), mesh = meshOf('trousers');
+    const gravity = new Vector3(0, -9.8, 0);
+    const old = new ClothSimulation(gpu, buildGarment({ ...spec, cell: 0.012 }), spec.fabric);
+    const cloth = new ClothSimulation(gpu, mesh, spec.fabric);
+    try {
+      await old.prepareStanding(gravity);
+      const record = { options: { kind: 'trousers' } as ClothRecord['options'], shape: old.snapshot() };
+      expect(coarserTrousers(record)).toBe(true);
+      const { particles } = record.shape;
+      // 点落错地方，连着它的边就会被扯长
+      let stretch = 0;
+      measureEdges(particles, mesh, (a, b, _, rest) => {
+        const length = Math.hypot(particles[a] - particles[b], particles[a + 1] - particles[b + 1], particles[a + 2] - particles[b + 2]);
+        stretch = Math.max(stretch, length - rest);
+      });
+      expect(stretch).toBeLessThan(0.006);
+      expect(await cloth.restore(record.shape)).toBe(true);
+      expect(coarserTrousers(record)).toBe(false);
+    } finally {
+      old.dispose();
+      cloth.dispose();
+    }
+  });
+
   it.each(['shirt', 'pleated', 'trousers'] as const)('打断上一动作和拉扯，再次起步时姿势、布形和速度一致（%s）', async (kind) => {
     const mesh = meshOf(kind);
     const cloth = new ClothSimulation(gpu, mesh, specOf(kind).fabric);
@@ -1987,6 +2014,18 @@ describe('下装的布料模拟', () => {
       cloth.dispose();
     }
   }, 120000);
+
+  it.each(['squat', 'seiza'])('百褶裙慢慢蹲坐，裙摆的褶角被压皱时也不互相穿过（%s）', async (id) => {
+    const mesh = meshOf('pleated');
+    const cloth = new ClothSimulation(gpu, mesh, specOf('pleated').fabric);
+    try {
+      (await cloth.prepareStanding(new Vector3(0, -9.8, 0)))();
+      await simulate(cloth, standingAngles(mesh.figure), [[torsoAnglesById(id), 5, 100]]);
+      expect(selfCrossings(cloth.positions, mesh.index)).toHaveLength(0);
+    } finally {
+      cloth.dispose();
+    }
+  });
 
   it.each(['pleated', 'skirt'] as const)('重铺在当前姿势张开裙身，不带入旧动作和风的速度（%s）', async (kind) => {
     const mesh = meshOf(kind);

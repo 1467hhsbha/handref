@@ -66,6 +66,7 @@ const PROGRAMS = [
   {
     code: common + contactGeometry + `\nconst TABLE = ${GRID_TABLE}u;\nconst SEARCH_LANES = ${SEARCH_LANES}u;\n` + contactFind,
     kernels: {
+      clearCrossings: ['params', 'counts', 'flags'],
       clearGrid: ['grid'],
       allocateGrid: ['grid'],
       packGrid: ['grid'],

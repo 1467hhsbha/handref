@@ -19,7 +19,7 @@ import { Buttonholes } from './Buttonholes';
 import { ClothSurface } from './ClothSurface';
 import { FrontLap } from './FrontLap';
 import type { Fabric } from './garments';
-import { patternFrames, type GarmentMesh } from './pattern';
+import { patternFrames, patternId, type GarmentMesh } from './pattern';
 import { RestDetector } from './RestDetector';
 import { CALM, Wind, type WindState } from './Wind';
 
@@ -87,12 +87,7 @@ export class ClothSimulation {
       ? new CollarFit(garment.collar, garment.standTop, garment.positions, garment.cell) : null;
     const mesh = this.collar ? this.collar.sew(garment, new BodyShape(garment.figure).setPose(pattern)) : garment;
     this.mesh = mesh;
-    // 比较纸样的坐标和连接关系。仅顶点数相等，仍可能是编号不同的两张网格。
-    let hash = 2166136261;
-    for (const values of [mesh.index, new Uint32Array(mesh.positions.buffer, mesh.positions.byteOffset, mesh.positions.length)]) {
-      for (const word of values) hash = Math.imul(hash ^ word, 16777619);
-    }
-    this.patternId = hash;
+    this.patternId = patternId(mesh);
     this.guards = guards(mesh, pattern, fabric.thickness, garment.positions.length);
     // 缓存的纸样始终保留全部纽扣和扣眼。每次穿衣仅选择本次解除约束的钉扣点。
     const open = new Set(mesh.fasteners.filter((_, i) => unbuttoned & (1 << i)).map((f) => f.button));

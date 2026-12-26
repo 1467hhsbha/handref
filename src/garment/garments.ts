@@ -55,6 +55,11 @@ export interface Fabric {
   friction: number;
   /** 速度阻尼（1/秒） */
   damping: number;
+  /**
+   * 动作再快，也至少隔这么多个子步才重新查找一次自碰撞；不填则最快每子步一次。隔得越久越省，
+   * 但两次查找之间布相对人台走不过 ClothSolver 的 MAX_TRAVEL，太久会拖慢布的下落，大风里也飘不起来
+   */
+  searchInterval?: number;
 }
 
 /**
@@ -239,8 +244,8 @@ const FABRICS: Record<GarmentKind, Fabric> = {
   coat: { density: 0.6, stretch: 1e-7, rigidity: 1.2e-5, sharpness: 0.2, thickness: 0.008, friction: 0.6, damping: 3 },
   // 充了绒的尼龙
   down: { density: 0.35, stretch: 1e-7, rigidity: 1.5e-4, sharpness: 0.2, thickness: 0.016, friction: 0.6, damping: 4 },
-  // 混纺斜纹：褶面平整，有分量，走动时一片片摆开
-  pleated: { density: 0.22, stretch: 1e-7, rigidity: 2.4e-5, sharpness: 0.5, thickness: 0.0018, friction: 0.3, damping: 2 },
+  // 混纺斜纹：褶面平整，有分量，走动时一片片摆开。多层褶裥的查找占显卡一半以上的时间，而整条裙子跟着人台走，相对移动慢，不必查得那么勤
+  pleated: { density: 0.22, stretch: 1e-7, rigidity: 2.4e-5, sharpness: 0.5, thickness: 0.0018, friction: 0.3, damping: 2, searchInterval: 3 },
   // 人造丝、薄羊毛：软而垂，褶从腰一直流到裙摆
   skirt: { density: 0.2, stretch: 1e-7, rigidity: 8e-6, sharpness: 0.15, thickness: 0.003, friction: 0.35, damping: 2 },
   // 精纺毛料：沿裤长吸收屈髋时的细褶，横向保留裤管的围度。
@@ -482,7 +487,7 @@ const trousers: TrousersSpec = {
   leg: { thigh: [0.089, 0.1], knee: [0.081, 0.09], hem: [0.067, 0.079] },
   hem: -0.055,
   crease: 0.8 * RIGHT_ANGLE,
-  cell: 0.012,
+  cell: 0.017,
   fabric: FABRICS.trousers,
   quilting: null,
 };
