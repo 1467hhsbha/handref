@@ -250,7 +250,8 @@ export class ClothSurface {
 /**
  * 两片布对折后，细分的收缩补偿和人台投影都可能把一层推到另一层外面。
  * 在折回处沿用解算三角形的重心坐标；展开时逐渐恢复光顺曲面。
- * 权重取相邻面法线的正向投影平方，平摊和折回两端的变化率都为零。
+ * 权重取相邻面法线正向投影的四次方，平摊和折回两端的变化率都为零。折到 45° 时已减到四分之一：
+ * 夹层里两层布只隔几毫米，半折处仍按光顺曲面外推就会相交。
  */
 class FoldedSurface {
   readonly smooth: Float32Array;
@@ -270,7 +271,7 @@ class FoldedSurface {
       const first = along.normal.crossVectors(along.p, along.q);
       const second = product.crossVectors(turn.p, along.p);
       const dot = first.dot(second);
-      const w = dot > 0 ? dot * dot / (first.lengthSq() * second.lengthSq()) : 0;
+      const w = dot > 0 ? (dot * dot / (first.lengthSq() * second.lengthSq())) ** 2 : 0;
       for (let j = i; j < i + 4; j++) smooth[hinges[j]] = Math.min(smooth[hinges[j]], w);
     }
     // 边点由两侧共用。Loop 权重表前两项为边的端点，线性细分时各占一半。

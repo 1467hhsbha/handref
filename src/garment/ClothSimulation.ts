@@ -46,8 +46,10 @@ const BODY_SPEED = 2;
 export class ClothSimulation {
   private readonly solver: ClothSolver;
   private readonly patternId: number;
-  /** 布料碰撞用的人台形体，姿态为衣服当前形状对应的姿态 */
+  /** 布料碰撞用的人台形体，姿态为最近提交的一帧的姿态 */
   readonly body: BodyShape;
+  /** 显示用的人台形体，姿态为衣服当前形状对应的姿态：stream 时比 body 晚一帧 */
+  private readonly shown: BodyShape;
   private readonly rest = new RestDetector();
   /** 显示用的曲面（每次 step 返回 true 后更新） */
   readonly surface: ClothSurface;
@@ -79,7 +81,6 @@ export class ClothSimulation {
     fabric: Fabric,
     unbuttoned = 0,
   ) {
-    // 肘窝里的缝正好夹得下上臂、前臂两层袖子：各自离开缝壁 thickness，彼此相距 selfDistance。
     // 人台从版型姿态开始（衣服就是在这个姿态下做的）：第一帧的移动也按连续碰撞扫过去
     const pattern = patternFrames(garment.figure);
     this.collar = garment.fasteners.length && garment.collar
@@ -104,12 +105,13 @@ export class ClothSimulation {
     this.solver = new ClothSolver(gpu, { ...mesh, collarStart: garment.positions.length / 3, pinned, fabric, open, grounded: mesh.figure.grounded, backstop: this.guards.depth });
     this.wind = new Wind(fabric.density, mesh.positions.length);
     this.next = createFrames(mesh.figure);
-    this.body = new BodyShape(mesh.figure, this.solver.selfDistance / 2 + fabric.thickness).setPose(pattern);
+    this.body = new BodyShape(mesh.figure, this.solver.crevice).setPose(pattern);
+    this.shown = new BodyShape(mesh.figure, this.solver.crevice).setPose(pattern);
     this.skin = new LinearBlendSkin(pattern, mesh.joints, mesh.weights).setPose(pattern);
     this.bodice = this.solver.positions.subarray(0, garment.positions.length);
     this.surface = new ClothSurface(garment, fabric.thickness);
     // 皮带和搭襟在构造时需要按已经展开的布面绑定。
-    this.surface.update(this.bodice, this.body, this.solver.contacts.touched);
+    this.surface.update(this.bodice, this.shown, this.solver.touched);
     this.holes = mesh.fasteners.length ? new Buttonholes(garment, this.surface, open) : null;
     this.belt = mesh.belt && new BeltFit(mesh.belt, this.surface);
     this.lap = mesh.lap && new FrontLap(mesh.lap, mesh, this.surface);
@@ -123,7 +125,7 @@ export class ClothSimulation {
   private pull(frames: TorsoFrames): void {
     this.body.setPose(frames);
     this.skin.setPose(frames);
-    const { skin, guards, mesh: { anchors: rest }, solver: { anchors, positions: x } } = this;
+    const { skin, guards, mesh: { anchors: rest }, solver: { anchors, start: x } } = this;
     for (let o = 0; o < rest.length; o += 3) {
       skin.apply(o / 3, rest[o], rest[o + 1], rest[o + 2], false, anchors.position, o);
       skin.carry(o / 3, x[o], x[o + 1], x[o + 2], anchors.carried, o);
@@ -166,7 +168,7 @@ export class ClothSimulation {
 
   /** 衣服当前形状对应的人台姿态 */
   get pose(): TorsoFrames {
-    return this.body.pose;
+    return this.shown.pose;
   }
 
   /** 从裁片的绑定姿势走到站立，只在换衣时解算一次。切预设时直接还原这件衣服的站姿。 */
@@ -179,6 +181,7 @@ export class ClothSimulation {
       await this.advance(gravity, 1 / 60, CALM, null);
     } while (this.body.travelTo(standing) > BODY_REST);
     // 穿衣过程不展示，中间帧只推进物理，站姿到位后再细分并更新配件。
+    this.shown.setPose(this.body.pose);
     this.updateSurface();
 
     const restore = this.solver.saveStanding();
@@ -204,12 +207,14 @@ export class ClothSimulation {
     this.driven = false;
     this.rest.wake();
     this.body.setPose(frames);
+    this.shown.setPose(frames);
     this.skin.setPose(frames);
   }
 
   /** 从正在穿的布形提起再放手，清除旧风速和拖动，保留每个点在身体周围的位置。 */
   async redrape(gravity: Vector3): Promise<void> {
-    const { mesh: { skirt, pinned, figure }, solver, pose } = this;
+    const { mesh: { skirt, pinned, figure }, solver, body: { pose } } = this;
+    await solver.finish();
     this.resetPose(pose);
     this.pull(pose);
     const { velocity } = solver;
@@ -244,7 +249,7 @@ export class ClothSimulation {
   }
 
   /** 直接恢复求解网格，重建接触、细分曲面和辅料。首次受力前保持保存时的布形。 */
-  restore({ pattern, particles, pose }: ClothShape): boolean {
+  async restore({ pattern, particles, pose }: ClothShape): Promise<boolean> {
     const { solver, mesh } = this;
     const valid = (data: Float32Array, length: number) =>
       data instanceof Float32Array && data.length === length && data.every(Number.isFinite);
@@ -255,7 +260,7 @@ export class ClothSimulation {
     solver.positions.set(particles);
     solver.reset(frames.stool, true);
     this.pull(frames);
-    solver.contacts.find(this.body, solver.positions, solver.velocity, 0, 0);
+    await solver.locate(this.body);
     this.updateSurface();
     this.rest.asleep = true;
     return true;
@@ -271,12 +276,36 @@ export class ClothSimulation {
    * 返回显示是否有变化：布料已静止、人台不动、没有风时不模拟，返回 false
    */
   async step(gravity: Vector3, dt: number, wind: WindState = CALM, grab: ClothGrab | null = null): Promise<boolean> {
+    await this.solver.finish();
     if (!await this.advance(gravity, dt, wind, grab)) return false;
-    this.updateSurface();
+    this.show(this.body.pose);
     return true;
   }
 
+  /**
+   * 与 step 相同，但不等这一帧算完，显示的是上一帧的布形：显卡算这一帧时 CPU 同时细分上一帧，吞吐量高得多。
+   * 拖动要跟手，仍用 step。停下后再调用一次才显示最后一帧
+   */
+  async stream(gravity: Vector3, dt: number, wind: WindState = CALM): Promise<boolean> {
+    const moving = this.prepare(dt, wind, null);
+    const landed = !moving ? await this.solver.finish() : await this.solver.stream(dt, gravity, this.body);
+    if (landed) {
+      this.rest.observe(this.solver.positions);
+      this.show(landed);
+    }
+    return moving || landed !== null;
+  }
+
+  /** 推进一帧并等它算完 */
   private async advance(gravity: Vector3, dt: number, wind: WindState, grab: ClothGrab | null): Promise<boolean> {
+    if (!this.prepare(dt, wind, grab)) return false;
+    await this.solver.step(dt, gravity, this.body, this.grip?.data);
+    this.rest.observe(this.solver.positions);
+    return true;
+  }
+
+  /** 人台走到这一帧的姿态，求出它对布的牵引、风与抓取。布料已静止、不必模拟时返回 false */
+  private prepare(dt: number, wind: WindState, grab: ClothGrab | null): boolean {
     const { body, next, route } = this;
     // 能直接过去的就不必绕：跳到路线上最远的、途中手臂碰不到身体的姿态。都过不去时走最近的一个
     let ahead = route.length - 1;
@@ -296,21 +325,27 @@ export class ClothSimulation {
     // 脚离开凳面投影时，可用高度会突增。限制凳面与骨盆相互靠近的速度，下降时先给腿让路。
     next.stool = Math.max(0, Math.min(next.stool, body.pose.stool + limit + next.p[PELVIS].y - body.pose.p[PELVIS].y));
     this.pull(next);
-    this.wind.blow(wind, duration, this.solver, this.mesh.index);
-    if (this.mesh.skirt && next.p[PELVIS].z > next.figure.rest[PELVIS].z) smoothSkirt(next, this.solver);
+    const { start: positions, velocity, push } = this.solver;
+    const cloth = { positions, velocity, push };
+    this.wind.blow(wind, duration, cloth, this.mesh.index);
+    if (this.mesh.skirt && next.p[PELVIS].z > next.figure.rest[PELVIS].z) smoothSkirt(next, cloth);
     if (!grab) this.grip = null;
     else {
       if (this.grip?.id !== grab.id) this.grip = this.bindGrip(grab);
       const { origin, data } = this.grip;
       for (let k = 0; k < 3; k++) data[k] = origin.getComponent(k) + grab.offset[k];
     }
-    await this.solver.step(dt, gravity, this.body, this.grip?.data);
-    this.rest.observe(this.solver.positions);
     return true;
   }
 
+  /** 按布形对应的人台姿态更新显示的曲面 */
+  private show(pose: TorsoFrames): void {
+    this.shown.setPose(pose);
+    this.updateSurface();
+  }
+
   private updateSurface(): void {
-    this.surface.update(this.bodice, this.body, this.solver.contacts.touched);
+    this.surface.update(this.bodice, this.shown, this.solver.touched);
     this.belt?.update(this.surface.positions);
     this.updateTrims();
   }

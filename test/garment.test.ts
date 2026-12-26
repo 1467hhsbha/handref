@@ -1646,9 +1646,9 @@ describe('服装预设起步和布料拉扯', () => {
       const start = cloth.positions.slice();
       const matches = (a: Float32Array) => cloth.positions.every((v, i) => v === a[i]);
       expect(matches(saved.particles)).toBe(false);
-      expect(cloth.restore({ ...saved, pattern: saved.pattern + 1 })).toBe(false);
+      expect(await cloth.restore({ ...saved, pattern: saved.pattern + 1 })).toBe(false);
       expect(matches(start)).toBe(true);
-      expect(cloth.restore(saved)).toBe(true);
+      expect(await cloth.restore(saved)).toBe(true);
       cloth.head(standing);
       expect(await cloth.step(gravity, 1 / 30)).toBe(false);
       expect(matches(saved.particles)).toBe(true);

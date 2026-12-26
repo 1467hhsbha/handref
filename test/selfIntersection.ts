@@ -39,7 +39,7 @@ export function selfCrossings(x: ArrayLike<number>, index: ArrayLike<number>): C
           const a = index[s], b = index[s + 1], c = index[s + 2];
           if (a === p || a === q || b === p || b === q || c === p || c === q) continue;
           const depth = pierce(x, p, q, a, b, c);
-          if (depth > 0) found.push({ triangle: s / 3, edge: [p, q], depth });
+          if (depth > RESOLUTION) found.push({ triangle: s / 3, edge: [p, q], depth });
         }
       });
     }
@@ -62,6 +62,9 @@ function pierce(x: ArrayLike<number>, p: number, q: number, a: number, b: number
   for (const [i, j] of [[a, b], [b, c], [c, a]]) if (dot(cross(sub(j, i), from(i)), n) < 0) return 0;
   return Math.min(Math.abs(dp), Math.abs(dq));
 }
+
+/** 坐标是单精度的，1 米附近相邻两个数相差约 1e-7 米。比它还浅的只是两层恰好贴着，分不出在哪一侧 */
+const RESOLUTION = 1e-7;
 
 type V = [number, number, number];
 const dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

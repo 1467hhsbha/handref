@@ -48,6 +48,21 @@ fn dampInternal(@builtin(global_invocation_id) id: vec3u) {
   value[e.y] += vec4f(s * r.z, 0.0);
 }
 
+/** 按相反的分组顺序另解一份的位置 */
+@group(0) @binding(6) var<storage, read_write> mirrored: array<vec4f>;
+
+@compute @workgroup_size(64)
+fn forkStretch(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x < params.vertexCount) { mirrored[id.x] = value[id.x]; }
+}
+
+// 后解的一组总是更接近原长。正反两种顺序各解一份再平均，抵消这个偏差；
+// 逐子步交替顺序也能抵消，但布会在两个解之间来回跳，速度降不下来
+@compute @workgroup_size(64)
+fn mergeStretch(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x < params.vertexCount) { value[id.x] = (value[id.x] + mirrored[id.x]) / 2.0; }
+}
+
 @group(0) @binding(5) var<storage, read> x: array<vec4f>;
 
 // 抓点带着相邻的布走。预测时允许松弛的边拉直，拉紧后把沿边的相对位移按质量分给两端。

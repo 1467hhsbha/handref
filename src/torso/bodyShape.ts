@@ -106,7 +106,7 @@ export const bodyParts = perFigure((figure): BodyParts => {
  * 肘窝、膝窝里的缝：上臂、前臂（大腿、小腿）夹角的中分面两侧各让出 width，从关节向开口处张开。
  * 随弯曲逐渐出现：伸直或稍弯时两段不重叠，没有缝
  */
-interface Crevice {
+export interface Crevice {
   root: number;
   bend: number;
   end: number;
@@ -180,18 +180,18 @@ function shapeDistance(s: Ellipsoid | Cone, x: number, y: number, z: number): nu
  */
 export class BodyShape {
   /** 每根骨骼 12 个数：3×3 旋转（行优先）与平移，rest = M·p + t */
-  private readonly toRest = new Float64Array(TORSO_JOINT_COUNT * 12);
-  /** 上一次 setPose 时的 toRest：carry 用它找出一点在上一姿态时贴在骨骼的哪里 */
-  private readonly lastToRest = new Float64Array(TORSO_JOINT_COUNT * 12);
+  readonly toRest = new Float64Array(TORSO_JOINT_COUNT * 12);
   /** 当前的骨骼位姿；setPose 之前为 null */
   private posed: TorsoFrames | null = null;
+  /** 上一次 setPose 的位姿；第一次与当前相同，当作没有移动 */
+  private readonly before: TorsoFrames;
   /** 各基本形包围球的球心在当前姿态下的位置（每个 3 个数）：nearby 先用它粗筛，免去逐个基本形变换、求距离 */
   private readonly centers: Float64Array;
   /** 各基本形（与位掩码同序）上的点在这一次 setPose 中移动距离的上界（米）；第一次为无穷大 */
-  private readonly motion: Float64Array;
-  private readonly crevices: Crevice[];
+  readonly motion: Float64Array;
+  readonly crevices: readonly Crevice[];
   /** 小腿和脚。深屈膝时与臀腿分开求表面，避免平滑合并封住两者之间的空隙。 */
-  private readonly shins: number;
+  readonly shins: number;
   /** 各部位的位掩码，供 distance 等只算其中一部分 */
   readonly parts: BodyParts;
 
@@ -205,13 +205,14 @@ export class BodyShape {
     this.shins = maskOf(figure, (p) => baseName(p.joint) === 'knee' || baseName(p.joint) === 'ankle');
     this.centers = new Float64Array(figure.primitives.length * 3);
     this.motion = new Float64Array(figure.primitives.length).fill(Infinity);
+    this.before = createFrames(figure);
   }
 
   setPose(frames: TorsoFrames): this {
     const { figure: { primitives, rest: joints }, posed } = this;
     if (posed) primitives.forEach((p, i) => (this.motion[i] = this.travel(p, posed, frames)));
+    copyFrames(posed ?? frames, this.before);
     this.posed = copyFrames(frames, posed ?? createFrames(this.figure));
-    this.lastToRest.set(this.toRest);
     for (let j = 0; j < TORSO_JOINT_COUNT; j++) {
       // 骨骼的位姿：p_world = R (p_rest - rest_j) + P_j，逆变换 p_rest = Rᵀ (p_world - P_j) + rest_j
       const { x, y, z, w } = frames.q[j];
@@ -231,8 +232,6 @@ export class BodyShape {
     }
     primitives.forEach((p, i) => center.copy(p.center).sub(joints[p.joint]).applyQuaternion(frames.q[p.joint]).add(frames.p[p.joint]).toArray(this.centers, i * 3));
     if (this.crevice > 0) for (const c of this.crevices) this.openCrevice(c, frames);
-    // 第一次 setPose：没有上一姿态，当作没有移动
-    if (!posed) this.lastToRest.set(this.toRest);
     return this;
   }
 
@@ -240,6 +239,11 @@ export class BodyShape {
   get pose(): TorsoFrames {
     if (!this.posed) throw new Error('BodyShape 还没有设置姿态');
     return this.posed;
+  }
+
+  /** 上一次 setPose 的位姿：人台这一帧从那里走到 pose */
+  get last(): TorsoFrames {
+    return this.before;
   }
 
   /** 从当前姿态换到 frames，人台上的点移动距离的上界（米） */
@@ -298,33 +302,6 @@ export class BodyShape {
   }
 
   /**
-   * 一点随人台移动到哪里：把它固定在掩码中离它最近的基本形所在的骨骼上，从上一次 setPose 的姿态带到这一次的姿态。
-   * 布料碰撞用它得到这一帧开始时布料相对人台的位置（换到本帧姿态的坐标中）：手臂一帧内移动得比它的粗细还多时，
-   * 只看本帧姿态会把一帧前还在手臂外面的布当成已经在里面，从最近的（另一侧的）表面推出去
-   */
-  carry(x: number, y: number, z: number, reach: number, out: Vector3): Vector3 | null {
-    const mask = this.nearby(x, y, z, reach);
-    if (!mask) return null;
-    let joint = -1, closest = Infinity;
-    for (let bits = mask; bits; bits &= bits - 1) {
-      const i = firstPart(bits);
-      if (parts[i] < closest) {
-        joint = this.figure.primitives[i].joint;
-        closest = parts[i];
-      }
-    }
-    // 上一姿态下这点在骨骼静止坐标中的位置，再按本姿态放回：p = Mᵀ (rest − t)
-    transform(this.lastToRest, joint, x, y, z, rest);
-    const m = this.toRest, o = joint * 12;
-    const rx = rest.x - m[o + 9], ry = rest.y - m[o + 10], rz = rest.z - m[o + 11];
-    return out.set(
-      m[o] * rx + m[o + 3] * ry + m[o + 6] * rz,
-      m[o + 1] * rx + m[o + 4] * ry + m[o + 7] * rz,
-      m[o + 2] * rx + m[o + 5] * ry + m[o + 8] * rz,
-    );
-  }
-
-  /**
    * 离一点 reach 以内的基本形（位掩码）：碰撞时每帧先筛一次，子步中只计算这几个。
    * 距离超过 reach + blend 的基本形对 reach 以内的距离没有影响
    */
@@ -348,22 +325,14 @@ export class BodyShape {
     return mask;
   }
 
-  /** 人台已经停下时，布点在前后两帧使用相同的坐标，不必重新找骨骼。 */
+  /** 人台在这一次 setPose 中没有动 */
   get stationary(): boolean {
     return this.motion.every((travel) => travel === 0);
   }
 
-  /** 掩码中各基本形这一次 setPose 移动距离的最大值 */
-  moved(mask: number): number {
-    let max = 0;
-    for (; mask; mask &= mask - 1) max = Math.max(max, this.motion[firstPart(mask)]);
-    return max;
-  }
-
-  /** 筛选和求距离共用同一批基本形距离，避免在碰撞检测和显示细分时重复计算。 */
-  sample(x: number, y: number, z: number, reach: number, out: BodySample): void {
-    out.mask = this.nearby(x, y, z, reach);
-    out.distance = this.combine(x, y, z, out.mask);
+  /** 人台上的点在这一次 setPose 中移动距离的上界（米） */
+  get moved(): number {
+    return this.motion.reduce((max, travel) => Math.max(max, travel), 0);
   }
 
   /** 有符号距离。梯度的各次采样沿用原来的掩码，保持参与平滑合并的基本形一致。 */
@@ -493,7 +462,6 @@ const SKIN_FALLOFF = 0.03;
 
 /** distance 中各基本形的距离（每帧要算几十万次，复用同一个数组；位掩码最多 31 个） */
 const parts = new Float64Array(31);
-interface BodySample { mask: number; distance: number }
 
 /** 每次取最低的置位，按原来的顺序合并，只遍历实际靠近这个点的部位。 */
 const firstPart = (mask: number) => 31 - Math.clz32(mask & -mask);

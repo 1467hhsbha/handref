@@ -114,7 +114,7 @@ async function handle(data: ClothRequest): Promise<void> {
     if (gpu !== opened) return;
     simulation = { id: data.id, cloth, restart };
     const { frame, transfer } = frameOf(cloth);
-    const restored = data.restore && cloth.restore(data.restore) ? frameOf(cloth) : undefined;
+    const restored = data.restore && await cloth.restore(data.restore) ? frameOf(cloth) : undefined;
     if (restored) transfer.push(...restored.transfer);
     // 仅移交刚生成的数组。裁片和配件还会在下次穿衣时复用。
     transfer.push(garment.index.buffer, garment.uv.buffer, garment.joints.buffer, garment.weights.buffer, garment.lineIds.buffer);
@@ -133,7 +133,10 @@ async function handle(data: ClothRequest): Promise<void> {
   if (data.restart === 'lift') await cloth.redrape(gravity);
   if (data.restart === 'drape') await cloth.drape(readPose(data.route[0], frames));
   for (const pose of data.route) cloth.head(readPose(pose, frames));
-  if (!(await cloth.step(gravity, data.dt, data.wind, data.grab))) {
+  // 拖动和重铺的结果立即显示，其余的连续提交，显示晚一帧
+  const immediate = data.grab || (data.restart && data.restart !== 'standing');
+  const changed = immediate ? await cloth.step(gravity, data.dt, data.wind, data.grab) : await cloth.stream(gravity, data.dt, data.wind);
+  if (!changed) {
     post({ type: 'stepped', id: data.id, frame: null });
     return;
   }

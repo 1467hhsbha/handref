@@ -1,3 +1,6 @@
+import { TORSO_JOINT_COUNT } from '../torso/skeleton';
+import body from './shaders/body.wgsl?raw';
+import bodyContact from './shaders/bodyContact.wgsl?raw';
 import button from './shaders/button.wgsl?raw';
 import bend from './shaders/bend.wgsl?raw';
 import common from './shaders/common.wgsl?raw';
@@ -20,6 +23,8 @@ export function gridBytes(capacity: number): number {
   return Uint32Array.BYTES_PER_ELEMENT * (1 + 3 * GRID_TABLE + 3 * capacity);
 }
 
+const field = `const JOINTS = ${TORSO_JOINT_COUNT}u;\n` + body;
+
 /** 各着色器的入口与它用到的变量；绑定的编号取自着色器里的声明 */
 const PROGRAMS = [
   {
@@ -33,10 +38,18 @@ const PROGRAMS = [
     },
   },
   {
+    code: common + field + bodyContact,
+    kernels: {
+      findBody: ['params', 'x', 'velocity', 'carried', 'touched', 'plane', 'sweep', 'body'],
+    },
+  },
+  {
     code: common + stretch,
     kernels: {
       limitStretch: ['params', 'range', 'value', 'edges', 'edgeRest'],
       solveStretch: ['params', 'range', 'value', 'edges', 'edgeRest'],
+      forkStretch: ['params', 'value', 'mirrored'],
+      mergeStretch: ['params', 'value', 'mirrored'],
       transport: ['range', 'value', 'edges', 'edgeRest', 'x'],
       dampInternal: ['params', 'range', 'value', 'edges', 'edgeRest'],
     },
@@ -58,8 +71,8 @@ const PROGRAMS = [
       packGrid: ['grid'],
       gridVertices: ['params', 'x', 'grid', 'flags', 'counts', 'velocity', 'led', 'moves', 'searched'],
       findCrowded: ['params', 'x', 'moves', 'restPosition', 'grid', 'flags'],
-      gridFaces: ['params', 'x', 'grid', 'balls', 'flags', 'faces'],
-      gridEdges: ['params', 'x', 'grid', 'balls', 'flags', 'edges'],
+      gridFaces: ['params', 'x', 'moves', 'grid', 'balls', 'flags', 'faces'],
+      gridEdges: ['params', 'x', 'moves', 'grid', 'balls', 'flags', 'edges'],
       findCrossings: ['params', 'x', 'grid', 'balls', 'flags', 'faces', 'edges', 'counts', 'crossings'],
       findFaceContacts: ['params', 'x', 'moves', 'grid', 'balls', 'flags', 'faces', 'contacts', 'counts'],
       findEdgeContacts: ['params', 'x', 'moves', 'grid', 'balls', 'flags', 'edges', 'contacts', 'counts'],
