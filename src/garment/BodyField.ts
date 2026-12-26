@@ -1,13 +1,15 @@
 import { Vector3 } from 'three';
-import { BodyShape } from '../torso/bodyShape';
+import { BodyShape, solidCut } from '../torso/bodyShape';
 import type { Figure } from '../torso/figures';
+import { MAX_PARTS, toWords } from '../torso/partSet';
 import { TORSO_JOINT_COUNT } from '../torso/skeleton';
 
 /** 以 4 字节为单位，与 body.wgsl 的 Body 逐项对应 */
-const PRIMITIVE = 20, MAX_PRIMITIVES = 31, SLOT = 12, SIDES = 2;
-const PRESSES = 4, CREVICES = PRESSES + 3 * SIDES, PRIMITIVES = CREVICES + 3 * SIDES;
-const POSES = PRIMITIVES + MAX_PRIMITIVES * PRIMITIVE;
-const POSE = TORSO_JOINT_COUNT * 12 + SIDES * SLOT;
+const PRESS = 6, CREVICE = 6, PRIMITIVE = 20, SLOT = 12;
+const MAX_PRESSES = 3, MAX_CREVICES = 4;
+const PRESSES = 6, CREVICES = PRESSES + MAX_PRESSES * PRESS, PRIMITIVES = CREVICES + MAX_CREVICES * CREVICE;
+const POSES = PRIMITIVES + MAX_PARTS * PRIMITIVE;
+const POSE = TORSO_JOINT_COUNT * 12 + MAX_CREVICES * SLOT;
 /** 没有平切的基本形：切面远在外面 */
 const NO_CUT = 1e9;
 
@@ -18,18 +20,23 @@ export class BodyField {
   private readonly words = new Uint32Array(this.data);
   private readonly shape: BodyShape;
 
-  constructor(figure: Figure, crevice: number) {
-    this.shape = new BodyShape(figure, crevice);
+  /** crevice、underfoot 同 BodyShape */
+  constructor(figure: Figure, crevice: number, underfoot: number) {
+    this.shape = new BodyShape(figure, crevice, underfoot);
     const { floats, words, shape: { parts, shins, crevices } } = this;
     words[0] = figure.primitives.length;
-    words[1] = shins;
-    floats[2] = crevice;
-    parts.presses.forEach(({ one, other, joined }, i) => words.set([one, other, joined], PRESSES + 3 * i));
-    crevices.forEach(({ proximal, distal, length }, i) => {
-      words.set([proximal, distal], CREVICES + 3 * i);
-      floats[CREVICES + 3 * i + 2] = length;
+    floats[1] = crevice;
+    words.set(toWords(shins), 2);
+    floats[5] = underfoot;
+    parts.presses.forEach(({ one, other, joined }, i) => words.set([one, other, joined].flatMap(toWords), PRESSES + PRESS * i));
+    crevices.forEach(({ leg, proximal, distal, length }, i) => {
+      const o = CREVICES + CREVICE * i;
+      words.set([proximal, distal].flatMap(toWords), o);
+      floats[o + 4] = length;
+      words[o + 5] = Number(leg);
     });
-    figure.primitives.forEach(({ shape, cut, center, radius, blend, joint }, i) => {
+    figure.primitives.forEach((primitive, i) => {
+      const { shape, center, radius, blend, joint } = primitive, cut = solidCut(primitive);
       const o = PRIMITIVES + i * PRIMITIVE;
       const ends = shape.kind === 'cone' ? [...shape.a, shape.r1, ...shape.b, shape.r2] : [...shape.c, 0, ...shape.r, 0];
       const plane = cut ? [...cut.normal, new Vector3().copy(cut.point).dot(cut.normal)] : [0, 0, 0, NO_CUT];
@@ -41,7 +48,7 @@ export class BodyField {
   /** 人台这一帧从上一次 setPose 的姿态走到当前姿态。grip：抓取时为手的动作预留的行程（米） */
   move(body: BodyShape, grip: number): void {
     const { floats, shape } = this;
-    floats[3] = grip;
+    floats[4] = grip;
     body.motion.forEach((moved, i) => (floats[PRIMITIVES + i * PRIMITIVE + 19] = moved));
     [body.last, body.pose].forEach((frames, s) => {
       shape.setPose(frames);

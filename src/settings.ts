@@ -24,7 +24,7 @@ type Pose = Pick<AppState, 'subject' | 'handsMode' | 'singleSide' | 'editSide'> 
 
 export interface Settings extends Pick<AppState, 'style' | 'boniness' | 'shading' | 'light' | 'view'> {
   pose: Pose;
-  garment: Pick<AppState['garment'], 'upperFigure' | 'fit' | 'sleeve' | 'pleatedLength' | 'tuning' | 'wind' | 'unbuttoned'> & { [H in Half]: { kind: AppState['garment'][H]['kind']; pose: string | TorsoAngles; seat?: string } };
+  garment: Pick<AppState['garment'], 'upperFigure' | 'fit' | 'sleeve' | 'pleatedLength' | 'tuning' | 'unbuttoned'> & { [H in Half]: { kind: AppState['garment'][H]['kind']; pose: string | TorsoAngles; seat?: string; wind: WindState } };
   timerSeconds: number;
   framing: Framing;
 }
@@ -38,9 +38,9 @@ function capturePose(s: Readonly<AppState>): Pose {
 }
 
 function captureGarment({ garment }: Readonly<AppState>): Settings['garment'] {
-  const { upperFigure, fit, sleeve, pleatedLength, tuning, wind, unbuttoned, upper, lower } = garment;
+  const { upperFigure, fit, sleeve, pleatedLength, tuning, unbuttoned, upper, lower } = garment;
   const poseOf = ({ presetId, angles }: typeof upper | typeof lower) => presetId ?? angles.slice();
-  return { upperFigure, fit, sleeve, pleatedLength, tuning, wind, unbuttoned, upper: { kind: upper.kind, pose: poseOf(upper) }, lower: { kind: lower.kind, pose: poseOf(lower), seat: lower.presetId ? undefined : lower.seat?.id } };
+  return { upperFigure, fit, sleeve, pleatedLength, tuning, unbuttoned, upper: { kind: upper.kind, pose: poseOf(upper), wind: upper.wind }, lower: { kind: lower.kind, pose: poseOf(lower), wind: lower.wind, seat: lower.presetId ? undefined : lower.seat?.id } };
 }
 
 const live = (s: Readonly<AppState>) => s.source === 'camera' && !s.tracking.frozen;
@@ -89,8 +89,8 @@ function validGarment(g: Settings['garment']): boolean {
   if (g.lower.seat !== undefined && (typeof g.lower.pose === 'string' || !presetSeat(g.lower.seat))) return false;
   return (g.pleatedLength === null || (Number.isInteger(g.pleatedLength) && inRange(g.pleatedLength, PLEATED_LENGTH))) &&
     Number.isInteger(g.unbuttoned) && g.unbuttoned >= 0 && g.unbuttoned < 2 ** SHIRT_BUTTONS &&
-    UPPER_FIGURES.includes(g.upperFigure) && SHIRT_FITS.includes(g.fit) && inRange(g.sleeve, SLEEVE_LENGTH) && GARMENT_KINDS.every((kind) => validTuning(g.tuning?.[kind])) && validWind(g.wind) &&
-    HALVES.every((half) => (KINDS[half] as readonly string[]).includes(g[half].kind) && validPose(g[half].pose, TORSO_PRESETS[half], TORSO_LOWER, TORSO_UPPER));
+    UPPER_FIGURES.includes(g.upperFigure) && SHIRT_FITS.includes(g.fit) && inRange(g.sleeve, SLEEVE_LENGTH) && GARMENT_KINDS.every((kind) => validTuning(g.tuning?.[kind])) &&
+    HALVES.every((half) => (KINDS[half] as readonly string[]).includes(g[half].kind) && validPose(g[half].pose, TORSO_PRESETS[half], TORSO_LOWER, TORSO_UPPER) && validWind(g[half].wind));
 }
 
 function validFraming(f: Framing): boolean {
@@ -128,11 +128,11 @@ export function loadSettings(locale: Locale, read = () => localStorage.getItem(S
     const { subject, handsMode, singleSide, editSide } = pose;
     Object.assign(state, { style, boniness, shading, light, view, subject, handsMode, singleSide, editSide });
     state.tracking.timerSeconds = timerSeconds;
-    const { upperFigure, fit, sleeve, pleatedLength, tuning, wind, unbuttoned } = settings.garment;
-    Object.assign(state.garment, { upperFigure, fit, sleeve, pleatedLength, tuning, wind, unbuttoned });
+    const { upperFigure, fit, sleeve, pleatedLength, tuning, unbuttoned } = settings.garment;
+    Object.assign(state.garment, { upperFigure, fit, sleeve, pleatedLength, tuning, unbuttoned });
     for (const half of HALVES) {
-      const { kind, pose: worn, seat } = settings.garment[half];
-      Object.assign(state.garment[half], { kind });
+      const { kind, pose: worn, seat, wind } = settings.garment[half];
+      Object.assign(state.garment[half], { kind, wind });
       if (typeof worn === 'string') applyTorsoPreset(state, half, worn);
       else Object.assign(state.garment[half], { angles: worn, presetId: null, seat: half === 'lower' && seat ? presetSeat(seat) : null });
     }

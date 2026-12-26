@@ -77,9 +77,10 @@ describe('本地配置', () => {
       s.garment.upperFigure = 'female';
       s.garment.lower.kind = 'trousers';
       s.garment.pleatedLength = 68;
-      expect(s.garment.wind).toEqual({ speed: 2.5, azimuth: 90 });
-      s.garment.wind.speed = 3;
-      s.garment.wind.azimuth = 0;
+      expect(s.garment.lower.wind).toEqual({ speed: 2.5, azimuth: 90 });
+      expect(s.garment.upper.wind.speed).toBe(0);
+      s.garment.lower.wind.speed = 3;
+      s.garment.lower.wind.azimuth = 0;
       s.garment.held = true;
       applyTorsoPreset(s, 'lower', 'sit');
       applyTorsoPreset(s, 'upper', 'akimbo');
@@ -96,9 +97,10 @@ describe('本地配置', () => {
     const { subject, garment, presetId } = loadSettings('zh', snapshot).state;
     expect(subject).toBe('lower');
     expect(garment.pleatedLength).toBe(68);
-    expect(garment.wind).toEqual({ speed: 3, azimuth: 0 });
-    store.update((s) => (s.garment.wind.speed = 0));
-    expect(loadSettings('zh', snapshot).state.garment.wind.speed).toBe(0);
+    expect(garment.lower.wind).toEqual({ speed: 3, azimuth: 0 });
+    expect(garment.upper.wind.speed).toBe(0);
+    store.update((s) => (s.garment.lower.wind.speed = 0));
+    expect(loadSettings('zh', snapshot).state.garment.lower.wind.speed).toBe(0);
     expect(garment.lower.kind).toBe('trousers');
     expect(garment.lower.presetId).toBeNull();
     expect(garment.lower.seat?.id).toBe('sit');
@@ -119,16 +121,23 @@ describe('本地配置', () => {
     expect(state.source).toBe('preset');
   });
 
-  it('打开网页时把旧设置的短袖换成袖长，其余原样保留，再跑一遍不变', async () => {
+  it('打开网页时把旧设置的短袖换成袖长、补上新衣服的面料参数、把风归给下装，其余原样保留，再跑一遍不变', async () => {
     const store = new Store(createInitialState('zh'));
     store.update((s) => {
       setSubject(s, 'upper');
       s.boniness = 0.8;
       s.garment.tuning.shirt.stiffness = 2;
       s.garment.sleeve = 0.75;
+      s.garment.lower.wind = { speed: 4, azimuth: 180 };
     });
     const old = JSON.parse(observeSettings(store, { framing })());
     old.garment.sleeve = 'short';
+    delete old.garment.tuning.yukata;
+    delete old.garment.tuning.yukataSkirt;
+    delete old.garment.tuning.daxiushan;
+    old.garment.wind = old.garment.lower.wind;
+    delete old.garment.lower.wind;
+    delete old.garment.upper.wind;
     let saved = JSON.stringify(old);
     vi.stubGlobal('localStorage', { getItem: () => saved, setItem: (_: string, data: string) => (saved = data) });
     try {
@@ -152,7 +161,7 @@ describe('本地配置', () => {
       { ...data, garment: { ...data.garment, lower: { ...data.garment.lower, kind: 'shirt' } } },
       { ...data, garment: { ...data.garment, upper: { ...data.garment.upper, pose: [1] } } },
       { ...data, garment: { ...data.garment, pleatedLength: 1000 } },
-      { ...data, garment: { ...data.garment, wind: { speed: 99, azimuth: 0 } } },
+      { ...data, garment: { ...data.garment, upper: { ...data.garment.upper, wind: { speed: 99, azimuth: 0 } } } },
       { ...data, garment: { ...data.garment, sleeve: 3 } },
       { ...data, garment: { ...data.garment, unbuttoned: 0.5 } },
       { ...data, garment: { ...data.garment, unbuttoned: 1 << SHIRT_BUTTONS } },

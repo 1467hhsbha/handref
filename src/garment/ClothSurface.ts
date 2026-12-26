@@ -3,6 +3,7 @@ import { normalGroups, normalRegions } from '../math/normalGroups';
 import { vertexNormals } from '../math/normals';
 import { refine, subdivision, type Subdivision } from '../math/subdivide';
 import type { BodyShape } from '../torso/bodyShape';
+import { union } from '../torso/partSet';
 import { refineSkin, type SkinWeights } from '../torso/skinning';
 import { BOARD } from '../torso/stool';
 import type { Cut, CutOutline, Quilting } from './cut';
@@ -138,12 +139,12 @@ export class ClothSurface {
   }
 
   /** 布料的点都在人台外面，但网格的边跨过圆的手臂时中间会陷进去：细分出的点落在人台里的，沿最近的方向移到表面 */
-  private clearBody(body: BodyShape, touching: Uint32Array): void {
+  private clearBody(body: BodyShape, touching: Float64Array): void {
     const { loop, positions: x } = this;
     for (let v = 0; v < loop.count; v++) {
       // 夹层由两侧的部位共同定义。按显示间隙重新筛选会漏掉其中一侧，把布推出膝窝。
       let parts = 0;
-      for (let k = loop.start[v]; k < loop.start[v + 1]; k++) parts |= touching[loop.source[k]];
+      for (let k = loop.start[v]; k < loop.start[v + 1]; k++) parts = union(parts, touching[loop.source[k]]);
       if (!parts) continue;
       const o = v * 3;
       // 平滑处一步到位；肘窝的折角两侧坡度不同，一步会差一点
@@ -208,7 +209,7 @@ export class ClothSurface {
   }
 
   /** 由模拟出的布料顶点求曲面的位置与法线。touching：贴近人台 body 的布料顶点 */
-  update(cloth: Float32Array, body: BodyShape, touching: Uint32Array): void {
+  update(cloth: Float32Array, body: BodyShape, touching: Float64Array): void {
     const { loop, filling, positions, normals } = this;
     refineSurface(loop, cloth, 3, this.spread, positions);
     this.clearBody(body, touching);

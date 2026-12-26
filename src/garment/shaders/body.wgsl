@@ -14,25 +14,31 @@ struct Primitive {
   /** 这一帧里它上面的点最多移动多远（米） */
   moved: f32,
 }
-struct Press { one: u32, other: u32, joined: u32 }
-struct Crevice { proximal: u32, distal: u32, length: f32 }
+/** 若干个基本形的集合（torso/partSet.ts），每个占一位：x 为前 32 个，y 为其余的 */
+alias PartSet = vec2u;
+struct Press { one: PartSet, other: PartSet, joined: PartSet }
+/** leg：膝窝为 1，肘窝为 0 */
+struct Crevice { proximal: PartSet, distal: PartSet, length: f32, leg: u32 }
 /** 一条缝在某一姿态下的位置：w 为单侧宽度 */
 struct Slot { at: vec4f, across: vec4f, into: vec4f }
 struct Pose {
   /** 当前姿态到静止姿态的刚体变换，每个关节三行 */
   joints: array<array<vec4f, 3>, JOINTS>,
-  slots: array<Slot, 2>,
+  slots: array<Slot, 4>,
 }
 struct Body {
   count: u32,
-  /** 小腿和脚 */
-  shins: u32,
   crevice: f32,
+  /** 小腿和脚 */
+  shins: PartSet,
   /** 抓取时为手的动作预留的行程（米） */
   grip: f32,
-  presses: array<Press, 2>,
-  crevices: array<Crevice, 2>,
-  primitives: array<Primitive, 31>,
+  /** 贴地时离地留出的高度（米） */
+  underfoot: f32,
+  /** 全身人台最多：两条前臂、两腿之间；两侧的肘窝、膝窝。用不到的为空集 */
+  presses: array<Press, 3>,
+  crevices: array<Crevice, 4>,
+  primitives: array<Primitive, MAX_PARTS>,
   /** 帧初、帧末的姿态 */
   poses: array<Pose, 2>,
 }
@@ -42,7 +48,16 @@ struct Body {
 const REACH = 0.04;
 
 /** 各基本形到当前点的距离，combine 从这里取 */
-var<private> parts: array<f32, 31>;
+var<private> parts: array<f32, MAX_PARTS>;
+
+fn isEmpty(some: PartSet) -> bool { return (some.x | some.y) == 0u; }
+fn meets(a: PartSet, b: PartSet) -> bool { return !isEmpty(a & b); }
+/** 集合中编号最小的一个。逐个取出：for (var left = some; !isEmpty(left); left = dropFirst(left)) { let k = firstPart(left); … } */
+fn firstPart(some: PartSet) -> u32 { return select(32u + firstTrailingBit(some.y), firstTrailingBit(some.x), some.x != 0u); }
+fn dropFirst(some: PartSet) -> PartSet {
+  if (some.x != 0u) { return PartSet(some.x & (some.x - 1u), some.y); }
+  return PartSet(0u, some.y & (some.y - 1u));
+}
 
 fn shapeDistance(k: u32, p: vec3f) -> f32 {
   let a = body.primitives[k].a;
@@ -95,40 +110,40 @@ fn primitiveDistance(pose: u32, k: u32, p: vec3f) -> f32 {
   return max(shapeDistance(k, rest), dot(rest, cut.xyz) - cut.w);
 }
 
-/** 离 p 不超过 reach 的基本形（位掩码），距离记在 parts 里 */
-fn nearby(pose: u32, p: vec3f, reach: f32) -> u32 {
-  var mask = 0u;
+/** 离 p 不超过 reach 的基本形，距离记在 parts 里 */
+fn nearby(pose: u32, p: vec3f, reach: f32) -> PartSet {
+  var mask = PartSet();
   for (var k = 0u; k < body.count; k++) {
     let ball = body.primitives[k].ball;
     let far = reach + body.primitives[k].blend;
     if (distance(toRest(pose, body.primitives[k].joint, p), ball.xyz) > ball.w + far) { continue; }
     parts[k] = primitiveDistance(pose, k, p);
-    if (parts[k] <= far) { mask |= 1u << k; }
+    if (parts[k] <= far) { mask[k / 32u] |= 1u << (k % 32u); }
   }
   return mask;
 }
 
-/** 掩码中最近的基本形 */
-fn closestPart(mask: u32) -> u32 {
-  var best = firstTrailingBit(mask);
-  for (var bits = mask; bits != 0u; bits &= bits - 1u) {
-    let k = firstTrailingBit(bits);
+/** 集合中最近的基本形 */
+fn closestPart(mask: PartSet) -> u32 {
+  var best = firstPart(mask);
+  for (var left = mask; !isEmpty(left); left = dropFirst(left)) {
+    let k = firstPart(left);
     if (parts[k] < parts[best]) { best = k; }
   }
   return best;
 }
 
-fn nearest(mask: u32) -> f32 {
+fn nearest(mask: PartSet) -> f32 {
   var d = 1e9;
-  for (var bits = mask; bits != 0u; bits &= bits - 1u) { d = min(d, parts[firstTrailingBit(bits)]); }
+  for (var left = mask; !isEmpty(left); left = dropFirst(left)) { d = min(d, parts[firstPart(left)]); }
   return d;
 }
 
-fn unionOf(mask: u32) -> f32 {
-  if (mask == 0u) { return 1e9; }
-  var d = parts[firstTrailingBit(mask)];
-  for (var bits = mask & (mask - 1u); bits != 0u; bits &= bits - 1u) {
-    let k = firstTrailingBit(bits);
+fn unionOf(mask: PartSet) -> f32 {
+  if (isEmpty(mask)) { return 1e9; }
+  var d = parts[firstPart(mask)];
+  for (var left = dropFirst(mask); !isEmpty(left); left = dropFirst(left)) {
+    let k = firstPart(left);
     let blend = body.primitives[k].blend;
     let h = max(blend - abs(d - parts[k]), 0.0) / blend;
     d = min(d, parts[k]) - h * h * blend * 0.25;
@@ -136,25 +151,25 @@ fn unionOf(mask: u32) -> f32 {
   return d;
 }
 
-fn combine(pose: u32, p: vec3f, mask: u32) -> f32 {
+fn combine(pose: u32, p: vec3f, mask: PartSet) -> f32 {
   var d = unionOf(mask);
-  if (params.floor == 0.0) { d = max(d, 2.0 * body.crevice - p.y); }
-  for (var i = 0u; i < 2u; i++) {
+  if (params.floor == 0.0) { d = max(d, body.underfoot - p.y); }
+  for (var i = 0u; i < 3u; i++) {
     let press = body.presses[i];
-    if ((mask & press.one) == 0u || (mask & press.other) == 0u) { continue; }
+    if (!meets(mask, press.one) || !meets(mask, press.other)) { continue; }
     let apart = abs(nearest(mask & press.one) - nearest(mask & press.other)) / 2.0;
     d = max(d, min(body.crevice - apart, nearest(mask & press.joined)));
   }
-  for (var i = 0u; i < 2u; i++) {
+  for (var i = 0u; i < 4u; i++) {
     let crevice = body.crevices[i];
     let slot = body.poses[pose].slots[i];
     let width = slot.at.w;
-    if (width == 0.0 || (mask & crevice.proximal) == 0u || (mask & crevice.distal) == 0u) { continue; }
+    if (width == 0.0 || !meets(mask, crevice.proximal) || !meets(mask, crevice.distal)) { continue; }
     let offset = p - slot.at.xyz;
     let into = dot(offset, slot.into.xyz);
     if (into <= 0.0) { continue; }
     let straight = max(d, min(width, into) - abs(dot(offset, slot.across.xyz)));
-    let blend = select(0.0, smoothstep(0.5, 0.85, into / crevice.length), body.shins != 0u);
+    let blend = select(0.0, smoothstep(0.5, 0.85, into / crevice.length), crevice.leg == 1u);
     if (blend > 0.0) {
       let thigh = unionOf(mask & ~body.shins);
       let shin = unionOf(mask & body.shins);
@@ -165,16 +180,16 @@ fn combine(pose: u32, p: vec3f, mask: u32) -> f32 {
   return d;
 }
 
-fn bodyDistance(pose: u32, p: vec3f, mask: u32) -> f32 {
-  for (var bits = mask; bits != 0u; bits &= bits - 1u) {
-    let k = firstTrailingBit(bits);
+fn bodyDistance(pose: u32, p: vec3f, mask: PartSet) -> f32 {
+  for (var left = mask; !isEmpty(left); left = dropFirst(left)) {
+    let k = firstPart(left);
     parts[k] = primitiveDistance(pose, k, p);
   }
   return combine(pose, p, mask);
 }
 
 /** 四面体差分求外法线。步长取单精度下舍入误差与曲率误差都小的 1 毫米 */
-fn bodyNormal(pose: u32, p: vec3f, mask: u32) -> vec3f {
+fn bodyNormal(pose: u32, p: vec3f, mask: PartSet) -> vec3f {
   let e = vec2f(1.0, -1.0) * 1e-3;
   return normalize(e.xyy * bodyDistance(pose, p + e.xyy, mask) + e.yyx * bodyDistance(pose, p + e.yyx, mask)
     + e.yxy * bodyDistance(pose, p + e.yxy, mask) + e.xxx * bodyDistance(pose, p + e.xxx, mask));

@@ -174,9 +174,10 @@ export function draftGarment(spec: TopSpec, body: BodyShape, frames: TorsoFrames
       middle - half * Math.cos(alpha),
     ];
     const loopPath = (a0: number, a1: number) => along(a0, a1, (alpha) => alpha).map(([alpha]) => loop(alpha));
-    // 前片上沿（肩缝）与袖窿、领口的交点：前后位置在 spec.shoulder 处
-    const shoulderAlpha = bisect((alpha) => z(...loop(alpha)) - spec.shoulder, Math.PI / 2, Math.PI);
-    const neckA = bisect((a) => z(a, neckS) - spec.shoulder, 0, sign * Math.PI);
+    // 前片上沿（肩缝）与袖窿、领口的交点
+    const seamZ = shoulder.z + spec.shoulder;
+    const shoulderAlpha = bisect((alpha) => z(...loop(alpha)) - seamZ, Math.PI / 2, Math.PI);
+    const neckA = bisect((a) => z(a, neckS) - seamZ, 0, sign * Math.PI);
     // 育克缝与袖窿后侧的交点
     const yokeAlpha = spec.yoke === null ? shoulderAlpha : 2 * Math.PI - Math.acos((middle - spec.yoke) / half);
     node(`A${s}`, torso, loop(0));
@@ -411,7 +412,8 @@ function shellField(spec: TopSpec, body: BodyShape, frames: TorsoFrames): Field 
   const { drape, hem, ease, fabric } = spec;
   const resting = Math.min(fabric.thickness + REST_GAP, ease);
   const bottom = hem - DRAPE_BELOW_HEM;
-  const girdle = GIRDLE.r.clone().setX(Math.abs(frames.p[torsoJoint(limbName('shoulder', 'right'))].x) + GIRDLE.r.x);
+  const joint = frames.p[torsoJoint(limbName('shoulder', 'right'))];
+  const girdle = GIRDLE.r.clone().setX(Math.abs(joint.x) + GIRDLE.r.x), girdleZ = joint.z + GIRDLE.ahead;
   return (x, y, z) => {
     const t = Math.min(Math.max((DRAPE_TOP - y) / (DRAPE_TOP - hem), 0), 1);
     const a = drape.top[0] + (drape.hem[0] - drape.top[0]) * t;
@@ -424,7 +426,7 @@ function shellField(spec: TopSpec, body: BodyShape, frames: TorsoFrames): Field 
     const loose = ease + (resting - ease) * ramp(y, REST_FROM, REST_TO);
     const trunk = smoothUnion(body.distance(x, y, z, body.parts.trunk) - loose, tube, 0.05);
     // 肩带：布从肩胛、胸大肌直接搭到三角肌上，不贴进腋窝前后的凹处
-    const gx = x / girdle.x, gy = (y - GIRDLE.c.y) / girdle.y, gz = (z - GIRDLE.c.z) / girdle.z;
+    const gx = x / girdle.x, gy = (y - GIRDLE.y) / girdle.y, gz = (z - girdleZ) / girdle.z;
     const g0 = Math.sqrt(gx * gx + gy * gy + gz * gz);
     const g1 = Math.hypot(gx / girdle.x, gy / girdle.y, gz / girdle.z);
     return smoothUnion(trunk, (g0 * (g0 - 1)) / g1, GIRDLE_BLEND);
@@ -463,9 +465,9 @@ function beltGather(spec: TopSpec, seat: Float32Array): DraftPanel['gather'] {
 
 /**
  * 衣身外形上的肩带：横跨两肩的扁椭球（版型姿态的人体空间），填平腋窝前后、肩胛与三角肌之间的凹处。
- * 半宽比肩关节再宽出 r.x。衣服在那里是绷着搭过去的；也让躯干的坐标图在袖窿外处处连续（射线不会从后背跳到三角肌的背面）
+ * 半宽比肩关节再宽出 r.x，中心在肩关节前面 ahead 处。衣服在那里是绷着搭过去的；也让躯干的坐标图在袖窿外处处连续（射线不会从后背跳到三角肌的背面）
  */
-const GIRDLE = { c: new Vector3(0, 1.37, -0.02), r: new Vector3(0.07, 0.1, 0.11) };
+const GIRDLE = { y: 1.37, ahead: 0.01, r: new Vector3(0.07, 0.1, 0.11) };
 const GIRDLE_BLEND = 0.04;
 
 /** t 从 from 到 to 时由 0 线性增到 1，两端之外不变 */

@@ -3,7 +3,7 @@ import { clipMesh } from '../math/clip';
 import { surfaceNets } from '../math/surfaceNets';
 import type { FabricFinish } from '../render/materials';
 import { BodyShape, jointShape } from './bodyShape';
-import type { Figure } from './figures';
+import type { Figure, FormName } from './figures';
 import { TORSO_JOINT_COUNT, restFrames, type TorsoFrames } from './skeleton';
 import { LinearBlendSkin } from './skinning';
 
@@ -14,36 +14,36 @@ export const DRESS_FORM_FINISH: FabricFinish = { roughness: 0.9, sheen: 0.35, sh
 const CELL = 0.008;
 
 /**
- * 下半身人台的网格（人体空间，静止姿态），按蒙皮跟随骨骼。形体取自真实人体（bench/legs.ts）：腿、脚常露在裙摆下面，要经得起看；
- * 布料碰撞用的是拟合它的基本形，深屈膝时还要同步处理脚跟对臀部的挤压。
+ * 下半身、全身人台的网格（人体空间，静止姿态），按蒙皮跟随骨骼。形体取自真实人体（bench/legs.ts、bench/body.ts）：
+ * 腿、脚和敞开的衣襟里面常露在外面，要经得起看；布料碰撞用的是拟合它的基本形，深屈膝时还要同步处理脚跟对臀部的挤压。
  */
-export type LegForm = BufferGeometry;
+export type SkinnedForm = BufferGeometry;
 
-export function buildLegForm(scene: Object3D): LegForm {
-  const { geometry } = scene.getObjectByName('legs') as Mesh;
+export function buildSkinnedForm(scene: Object3D, name: FormName): SkinnedForm {
+  const { geometry } = scene.getObjectByName(name) as Mesh;
   return tint(geometry);
 }
 
-export function bindLegs(legs: LegForm, figure: Figure): LinearBlendSkin {
-  const { skinWeight, skinIndex } = legs.attributes;
-  // legs.glb 的权重为归一化字节，直接读底层数组时需还原为 0～1。
+export function bindForm(form: SkinnedForm, figure: Figure): LinearBlendSkin {
+  const { skinWeight, skinIndex } = form.attributes;
+  // 文件里的权重为归一化字节，直接读底层数组时需还原为 0～1。
   const weights = Float32Array.from(skinWeight.array, (w) => w / 255);
   return new LinearBlendSkin(restFrames(figure), skinIndex.array, weights);
 }
 
 /** 绑定网格保持不变，只在姿态变化时重新蒙皮，避免在上一帧被压缩的表面上累积形变。 */
-export class PosedLegs {
+export class PosedForm {
   readonly geometry: BufferGeometry;
   private readonly skin: LinearBlendSkin;
   private readonly rest: Float32Array;
   private readonly posed: Float32Array;
 
-  constructor(legs: LegForm, figure: Figure) {
-    this.skin = bindLegs(legs, figure);
-    this.rest = Float32Array.from(legs.attributes.position.array);
+  constructor(form: SkinnedForm, figure: Figure) {
+    this.skin = bindForm(form, figure);
+    this.rest = Float32Array.from(form.attributes.position.array);
     this.posed = new Float32Array(this.rest.length);
-    this.geometry = new BufferGeometry().setIndex(legs.index)
-      .setAttribute('color', legs.attributes.color)
+    this.geometry = new BufferGeometry().setIndex(form.index)
+      .setAttribute('color', form.attributes.color)
       .setAttribute('position', new BufferAttribute(this.posed, 3));
   }
 

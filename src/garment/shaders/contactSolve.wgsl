@@ -36,6 +36,15 @@ const GROUP_SIZE = 64u;
 @group(0) @binding(19) var<storage, read_write> separationAtStart: array<f32>;
 @group(0) @binding(20) var<storage, read_write> gapAtStart: array<vec4f>;
 
+/** 手臂的一段圆台：两端的球心与半径，这一帧开始时（A、B）与结束时（toA、toB） */
+struct Limb {
+  A: vec4f,
+  B: vec4f,
+  toA: vec4f,
+  toB: vec4f,
+}
+@group(0) @binding(21) var<storage, read> limbs: array<Limb>;
+
 /** 定点的单位：位置 10 纳米，速度 10 微米每秒 */
 const FIXED = 1e8;
 const FIXED_SPEED = 1e5;
@@ -351,6 +360,68 @@ fn followDrag(@builtin(global_invocation_id) id: vec3u) {
   let base = carried[i].xyz;
   let displacement = within(velocity[i].xyz * params.h, base, gripTravel(params));
   led[i] = vec4f(select(base, displacement, x[i].w > 0.0), 0.0);
+}
+
+/** 圆台陷进三角形最深的一处：在圆台轴线上的位置、在三角形中的重心坐标、两处相连的向量、深度 */
+struct Press {
+  weight: vec3f,
+  away: vec3f,
+  depth: f32,
+}
+
+fn deeper(best: Press, a: vec4f, b: vec4f, s: f32, weight: vec3f, p: vec3f, q: vec3f, r: vec3f) -> Press {
+  let on = mix(a, b, s);
+  let away = p * weight.x + q * weight.y + r * weight.z - on.xyz;
+  let depth = on.w - length(away);
+  if (depth > best.depth) { return Press(weight, away, depth); }
+  return best;
+}
+
+// 手臂推开布的三角形。人台平时只与布点接触（motion.wgsl）；宽大的袖子被风绷开、或被手腕顶住时，手臂会从几个布点之间钻出去。
+// 布点已隔开一个布厚，这里只要求三角形不陷进手臂。最近处在轴线的一端、三角形的一个角，或两者的公垂线上
+@compute @workgroup_size(GROUP_SIZE)
+fn pushLimbs(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= params.faceCount) { return; }
+  let f = faces[id.x].xyz;
+  let p = x[f.x].xyz;
+  let q = x[f.y].xyz;
+  let r = x[f.z].xyz;
+  let w = vec3f(x[f.x].w, x[f.y].w, x[f.z].w);
+  let size = max(distance(p, q), distance(p, r));
+  for (var i = 0u; i < arrayLength(&limbs); i++) {
+    let t = f32(substep.x) / params.substeps;
+    let a = mix(limbs[i].A, limbs[i].toA, t);
+    let b = mix(limbs[i].B, limbs[i].toB, t);
+    if (pointSegmentDistance(p, a.xyz, b.xyz) > max(a.w, b.w) + size) { continue; }
+    var press: Press;
+    press = deeper(press, a, b, 0.0, nearestOnTriangle(a.xyz, p, q, r), p, q, r);
+    press = deeper(press, a, b, 1.0, nearestOnTriangle(b.xyz, p, q, r), p, q, r);
+    let corners = array<vec3f, 3>(p, q, r);
+    for (var k = 0u; k < 3u; k++) {
+      var corner = vec3f(0.0);
+      corner[k] = 1.0;
+      press = deeper(press, a, b, nearestOnSegment(corners[k], a.xyz, b.xyz), corner, p, q, r);
+      let next = (k + 1u) % 3u;
+      let edge = edgeGap(a.xyz, b.xyz, corners[k], corners[next], true);
+      if (!edge.valid) { continue; }
+      var along = vec3f(0.0);
+      along[k] = -edge.weight.z;
+      along[next] = -edge.weight.w;
+      press = deeper(press, a, b, edge.weight.y, along, p, q, r);
+    }
+    let gap = length(press.away);
+    let total = dot(w, press.weight * press.weight);
+    if (press.depth <= 0.0 || gap < 1e-9 || total == 0.0) { continue; }
+    for (var k = 0u; k < 3u; k++) {
+      let share = w[k] * press.weight[k];
+      if (share > 0.0) { accumulate(f[k], press.away * (share * press.depth / (total * gap)), FIXED, 1); }
+    }
+  }
+}
+
+@compute @workgroup_size(GROUP_SIZE)
+fn applyLimbs(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x < params.vertexCount) { x[id.x] += vec4f(collect(id.x, FIXED), 0.0); }
 }
 
 // 共同运动是预测值。拉扯时若几层布的预测不同，推开后还需用子步起点的实际间隙检查一次。

@@ -1,8 +1,8 @@
 import { MathUtils, Plane, Vector3, type PerspectiveCamera } from 'three';
 import { tr } from '../i18n';
-import { setTorsoAngles, shownHalf, type AppState, type DressedHalf, type Store } from '../state';
+import { figureWorn, setTorsoAngles, shownHalf, type AppState, type DressedHalf, type Store } from '../state';
 import { BodyShape } from '../torso/bodyShape';
-import { figureFor, HALVES, perFigure, type Figure, type Half } from '../torso/figures';
+import { HALVES, perFigure, type Figure, type Half } from '../torso/figures';
 import { TORSO_DOFS, TORSO_LOWER, TORSO_UPPER, type TorsoAngles } from '../torso/joints';
 import { ARC_STEP, apart, distanceTo, dofArc, handleAxes, draggedPoint, pointAlong, ringThrough, slideAlong, type Carried, type ScreenPoint } from '../torso/arcs';
 import { follow } from '../torso/orbit';
@@ -132,7 +132,7 @@ export class PoseHandles {
   }
 
   private get figure(): Figure {
-    return figureFor(this.half, this.store.get().garment.upperFigure);
+    return figureWorn(this.store.get(), this.half);
   }
 
   private get dressed(): Readonly<DressedHalf> {
@@ -299,7 +299,7 @@ export class PoseHandles {
     const eye = this.space.toBody(this.figure, this.camera.position, new Vector3());
     return (e) => {
       const pointer = this.space.toBody(this.figure, this.pointerOn(plane, e).add(offset), new Vector3());
-      const target = follow(at, pivot, eye, pointer, this.figure.half === 'upper');
+      const target = follow(at, pivot, eye, pointer, this.figure.arms);
       return reach(this.figure, handle, start, this.dressed.angles, target, this.dressed.seat);
     };
   }

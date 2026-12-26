@@ -1,3 +1,4 @@
+import { MAX_PARTS } from '../torso/partSet';
 import { TORSO_JOINT_COUNT } from '../torso/skeleton';
 import body from './shaders/body.wgsl?raw';
 import bodyContact from './shaders/bodyContact.wgsl?raw';
@@ -23,7 +24,8 @@ export function gridBytes(capacity: number): number {
   return Uint32Array.BYTES_PER_ELEMENT * (1 + 3 * GRID_TABLE + 3 * capacity);
 }
 
-const field = `const JOINTS = ${TORSO_JOINT_COUNT}u;\n` + body;
+/** 人台的距离场（BodyField.ts 写入数据） */
+export const field = `const JOINTS = ${TORSO_JOINT_COUNT}u;\nconst MAX_PARTS = ${MAX_PARTS}u;\n` + body;
 
 /** 各着色器的入口与它用到的变量；绑定的编号取自着色器里的声明 */
 const PROGRAMS = [
@@ -96,6 +98,8 @@ const PROGRAMS = [
       applyPushes: ['params', 'x', 'previous', 'led', 'sum', 'bound', 'searched', 'moves', 'substep'],
       dampContacts: ['params', 'x', 'contacts', 'counts', 'sum', 'touching', 'velocity', 'restPosition'],
       applyDamping: ['params', 'sum', 'velocity', 'bound'],
+      pushLimbs: ['params', 'x', 'sum', 'faces', 'limbs', 'substep'],
+      applyLimbs: ['params', 'x', 'sum'],
     },
   },
 ] as const satisfies { code: string; kernels: Record<string, readonly string[]> }[];

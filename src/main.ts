@@ -6,7 +6,7 @@ import { TrackingRecorder } from './tracking/TrackingRecorder';
 import { languages, MESSAGES, applyLocale, errorText, initialLocale, tr, type LocalizedText } from './i18n';
 import { migrateStoredData } from './migrate';
 import { loadSettings, persistSettings } from './settings';
-import { Store, SUBJECTS, setSubject, type AppState, type Subject } from './state';
+import { Store, SUBJECTS, sceneFigure, setScene, setSubject, type AppState, type Scene } from './state';
 import { button, h, watch } from './ui/controls';
 import { clothNotice } from './ui/ClothNotice';
 import { createCountdown } from './ui/Countdown';
@@ -41,7 +41,7 @@ const loading = document.querySelector<HTMLElement>('#loading')!;
 const models = new SubjectModels();
 const initial = state.subject;
 let panel: HTMLElement | undefined;
-let requested: Subject | null = null;
+let requested: Scene | null = null;
 let failure: Error | null = null;
 let reloadRequired = false;
 let slow: number | undefined;
@@ -54,7 +54,7 @@ const retry = button(store, tr((m) => m.app.retry), () => {
 function showStatus() {
   const s = store.get();
   const m = MESSAGES[s.locale];
-  const hands = (requested ?? s.subject) === 'hands';
+  const hands = (requested ?? s).subject === 'hands';
   message.textContent = failure ? m.app.loadFailed(errorText(failure, m)) : hands ? m.app.loading : m.garment.dressing;
   loading.classList.toggle('failed', !!failure);
   viewport.classList.toggle('switching', !!requested);
@@ -69,27 +69,28 @@ watch(store, (s) => {
   about.href = languages[s.locale].about + `?lang=${s.locale}`;
 });
 store.subscribe((s, prev) => { if (s.locale !== prev.locale) showStatus(); });
-mountTopBar(store, document.querySelector<HTMLElement>('.top-bar')!, choose);
+mountTopBar(store, document.querySelector<HTMLElement>('.top-bar')!, (subject) => void choose({ subject }));
 loading.replaceChildren(message, retry);
 window.dispatchEvent(new Event('handref:ready'));
-void choose(initial);
+void choose({ subject: initial });
 if (window.handrefVersion) watchForUpdates(window.handrefVersion, () => MESSAGES[store.get().locale].update);
 
 // 模型就绪才提交选择，下载失败时不会保存错误的主体和上一场景的镜头。
-async function choose(next: Subject) {
+async function choose(next: Scene) {
   if (reloadRequired) return;
   requested = next;
   failure = null;
-  if (next !== 'hands' && state.source === 'camera') store.update((s) => (s.source = 'preset'));
+  if (next.subject !== 'hands' && state.source === 'camera') store.update((s) => (s.source = 'preset'));
   showStatus();
   window.clearTimeout(slow);
   retry.hidden = true;
   slow = window.setTimeout(() => { retry.hidden = false; }, 15000);
   let ready = false;
   try {
-    ready = await models.prepare(next);
+    const figure = sceneFigure(state, next);
+    ready = await models.prepare(figure ? figure.mesh : 'hand-right');
     if (!ready || requested !== next) return;
-    if (state.subject !== next) store.update((s) => setSubject(s, next));
+    if (state.subject !== next.subject || next.kind) store.update((s) => setScene(s, next));
     panel ??= start();
     requested = null;
     retry.hidden = true;
@@ -137,6 +138,7 @@ function start() {
   const panel = createPanel(
     store,
     {
+      wear: (half, kind) => void choose({ subject: half, kind }),
       toggleCamera: () => void app.toggleCamera(),
       pressFreeze: () => freezeTimer.press(),
       freeze,

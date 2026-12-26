@@ -3,13 +3,13 @@ import { LEG_SAMPLES, legClearance } from './legContact';
 import { angleBetween } from '../math/rotation';
 import { BodyShape, limbJoints } from './bodyShape';
 import { perFigure, type Figure } from './figures';
+import { without } from './partSet';
 import { TORSO_UPPER, createTorsoPose, jointDofs, torsoPoseFromAngles, type TorsoAngles } from './joints';
 import { SIDES, articulate, createFrames, interpolateFrames, limbName, torsoJoint, type TorsoFrames } from './skeleton';
 
 // 上装通过前臂中轴检查袖子所需空间。下装直接检查腿脚网格的表面间距。
-export const ARM_RADIUS = 0.055;
 const FOREARM = [0, 0.25, 0.5, 0.75, 1] as const;
-export const roomSamples = (figure: Figure) => (figure.half === 'lower' ? LEG_SAMPLES : FOREARM.length) * SIDES.length;
+export const roomSamples = (figure: Figure) => (figure.arms ? FOREARM.length : LEG_SAMPLES) * SIDES.length;
 /** 沿路检查时相邻两处各关节最多转过多少（弧度）：手腕因此最多移动约 3cm，跨不过躯干 */
 const STRIDE = 0.05;
 /** 碰到身体的那一步再二分几次：停得离身体的距离误差在毫米以内 */
@@ -23,16 +23,16 @@ export function jointFrames(figure: Figure, angles: TorsoAngles): TorsoFrames {
 /** 扣除所需空间后的净间距（米）。负值表示空间不足。 */
 export function limbClearance(frames: TorsoFrames, out: Float64Array): Float64Array {
   const { figure, p } = frames;
-  if (figure.half === 'lower') return legClearance(frames, out);
+  if (!figure.arms) return legClearance(frames, out);
   const body = bodyOf(figure).setPose(frames);
-  const { trunk, limb } = body.parts;
+  const { all, limb } = body.parts;
   let n = 0;
-  SIDES.forEach((side, s) => {
+  SIDES.forEach((side) => {
     const [, bend, end] = limbJoints(figure, side);
-    const opposite = limb[SIDES[1 - s]];
+    const others = without(all, limb[side]);
     for (const place of FOREARM) {
       at.lerpVectors(p[bend], p[end], place);
-      out[n++] = body.distance(at.x, at.y, at.z, trunk | opposite) - ARM_RADIUS;
+      out[n++] = body.distance(at.x, at.y, at.z, others) - figure.sleeveRoom;
     }
   });
   return out;
@@ -50,7 +50,7 @@ const hips = SIDES.map((side) => {
 
 /** 只处理单腿收膝，直接转髋、摆脚踝或批量换姿势时不干预。 */
 export function closingHip(figure: Figure, from: TorsoAngles, to: TorsoAngles) {
-  if (figure.half !== 'lower') return;
+  if (figure.arms) return;
   return hips.find(({ sideways, swing }) =>
     to[sideways] < from[sideways] && from.every((a, i) => a === to[i] || swing.includes(i)));
 }

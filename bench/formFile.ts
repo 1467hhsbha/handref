@@ -1,0 +1,89 @@
+import { writeFileSync } from 'node:fs';
+import { BufferAttribute, BufferGeometry, Mesh, Scene, Vector3 } from 'three';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import type { Cut } from '../src/math/clip';
+import { BodyShape } from '../src/torso/bodyShape';
+import type { Figure } from '../src/torso/figures';
+import { createTorsoPose, torsoPoseFromAngles, type TorsoAngles } from '../src/torso/joints';
+import { INFLUENCES, LinearBlendSkin } from '../src/torso/skinning';
+import { baseName, createFrames, restFrames, torsoForwardKinematics } from '../src/torso/skeleton';
+import type { SkinnedMeshData } from './human';
+
+/** 显示的网格比拟合的表面往里收这么多（米）：基本形贴不紧的地方也不会穿出衣服。脚露在外面、踩在地上，不收 */
+const INSET = 0.003;
+/** 数据文件中各数的小数位（0.1 毫米） */
+const DIGITS = 4;
+
+/** 把一个人台写成 public/models/{name}.glb（显示的网格，dressForm.ts）与 src/torso/{name}.json（关节与基本形，figures.ts） */
+export async function writeForm(name: string, geometry: BufferGeometry, data: object): Promise<void> {
+  const round = (_: string, value: unknown) => (typeof value === 'number' ? Number(value.toFixed(DIGITS)) : value);
+  writeFileSync(new URL(`../src/torso/${name}.json`, import.meta.url), `${JSON.stringify(data, round)}\n`);
+  const scene = new Scene().add(Object.assign(new Mesh(geometry), { name }));
+  // GLTFExporter 用浏览器的 FileReader 读出 Blob，Node 没有
+  Object.assign(globalThis, { FileReader: BlobReader });
+  const glb = (await new GLTFExporter().parseAsync(scene, { binary: true })) as ArrayBuffer;
+  writeFileSync(new URL(`../public/models/${name}.glb`, import.meta.url), new Uint8Array(glb));
+}
+
+/** 网格离基本形的距离（由小到大，米）的几个分位 */
+export const reportFit = (name: string, errors: number[]) =>
+  console.log(`${name}的网格离基本形（毫米）1%、50%、99%：`, ...[0.01, 0.5, 0.99].map((q) => (errors[Math.floor(q * errors.length)] * 1000).toFixed(1)));
+
+class BlobReader {
+  result: ArrayBuffer | null = null;
+  onloadend: () => void = () => {};
+  async readAsArrayBuffer(blob: Blob): Promise<void> {
+    this.result = await blob.arrayBuffer();
+    this.onloadend();
+  }
+}
+
+/**
+ * 在所有预设中量一次实际蒙皮后的外露量。固定内收量覆盖不了大腿根等局部曲面，
+ * 只在有需要的顶点沿静姿法线进一步内收，保留脚底与人台上沿（top）。
+ */
+export function geometryOf({ positions, normals, index, joints, weights }: SkinnedMeshData, figure: Figure, poses: TorsoAngles[], top: Cut): BufferGeometry {
+  const skin = new LinearBlendSkin(restFrames(figure), joints, weights);
+  const body = new BodyShape(figure);
+  const depth = new Float32Array(positions.length / 3).fill(INSET);
+  const point = new Float32Array(3), rest = new Vector3();
+  for (const angles of poses) {
+    const frames = torsoForwardKinematics(torsoPoseFromAngles(angles, createTorsoPose()), createFrames(figure));
+    skin.setPose(frames);
+    body.setPose(frames);
+    for (let v = 0; v < depth.length; v++) {
+      const o = v * 3;
+      skin.apply(v, positions[o], positions[o + 1], positions[o + 2], false, point, 0);
+      if (rest.fromArray(positions, o).sub(top.point).dot(top.normal) < -INSET) {
+        depth[v] = Math.max(depth[v], body.distance(point[0], point[1], point[2]) + INSET);
+      }
+    }
+  }
+  const inset = positions.map((x, k) => {
+    const v = Math.floor(k / 3);
+    let foot = 0;
+    for (let n = v * INFLUENCES; n < (v + 1) * INFLUENCES; n++) if (baseName(joints[n]) === 'ankle') foot += weights[n];
+    return x - normals[k] * depth[v] * (1 - foot);
+  });
+  // 法线由网页加载时重新计算，不存。
+  const geometry = new BufferGeometry();
+  geometry.setIndex(new BufferAttribute(Uint16Array.from(index), 1));
+  geometry.setAttribute('position', new BufferAttribute(inset, 3));
+  geometry.setAttribute('skinIndex', new BufferAttribute(Uint8Array.from(joints), INFLUENCES));
+  geometry.setAttribute('skinWeight', new BufferAttribute(packWeights(weights), INFLUENCES, true));
+  return geometry;
+}
+
+function packWeights(weights: Float32Array): Uint8Array<ArrayBuffer> {
+  // 量化后每点的四个权重仍须恰好合为 255，否则骨骼平移时会多出几毫米的误差。
+  const packed = Uint8Array.from(weights, (w) => Math.round(w * 255));
+  for (let i = 0; i < packed.length; i += INFLUENCES) {
+    let sum = 0, largest = i;
+    for (let j = i; j < i + INFLUENCES; j++) {
+      sum += packed[j];
+      if (packed[j] > packed[largest]) largest = j;
+    }
+    packed[largest] += 255 - sum;
+  }
+  return packed;
+}

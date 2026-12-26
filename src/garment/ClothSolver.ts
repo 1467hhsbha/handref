@@ -2,6 +2,7 @@ import { BUTTON_THICKNESS, COMPRESSED_GAP, PLACKET_GAP, SHANK_LENGTH, SLOT_HALF,
 import { Vector3 } from 'three';
 import type { BodyShape } from '../torso/bodyShape';
 import type { Figure } from '../torso/figures';
+import { fromWords } from '../torso/partSet';
 import { copyFrames, createFrames, type TorsoFrames } from '../torso/skeleton';
 import { BOARD, STOOL } from '../torso/stool';
 import { BodyField } from './BodyField';
@@ -31,6 +32,10 @@ const CONTACT_SLACK = 0.003;
 const MAX_TRAVEL = 0.004;
 /** 每子步推开几遍 */
 const PUSHES = 8;
+/** 手臂推开布的三角形的遍数：相邻三角形的位移取平均，一遍推不到位 */
+const LIMB_PASSES = 4;
+/** 手臂的圆台个数：两侧各有上臂、前臂（BodyShape.sweptLimbs） */
+const LIMBS = 4;
 /**
  * 让夹在一起的布跟着人台一起走，每子步做几遍：一处改了会牵连旁边的，一遍传一层。结果在一帧内逐子步接着用；
  * 一帧开头从头算起，多做几遍，要传得过两条腿之间夹着的六层百褶
@@ -107,6 +112,10 @@ export interface ClothInput extends ClothPattern {
   leash: Float32Array;
   /** 人台站在地上（y = 0）、可能坐着凳子：布也落在上面（torso/stool.ts） */
   grounded: boolean;
+  /** 人台有手臂：袖子的布面也不能被它穿过 */
+  arms: boolean;
+  /** 身前叠着几层布（GarmentMesh.layers） */
+  layers?: number;
   open: ReadonlySet<number>;
   /** 后挡：各点沿锚点法线的反方向最多移动的距离（米） */
   backstop: Float32Array;
@@ -154,16 +163,19 @@ export class ClothSolver {
   /** 各点另受的加速度（风，Wind.ts），每次 step 之前写入 */
   readonly push: Float32Array;
   /** 各点接触的人台部位掩码（与 positions 同时更新），0 表示没有接触 */
-  readonly touched: Uint32Array;
+  readonly touched: Float64Array;
   private readonly field: BodyField;
   /** 自碰撞时两层布之间保持的距离（米）：各占一个布料厚度；不超过网格边长的一半，再大平整的布会被相邻的格子撑开 */
   readonly selfDistance: number;
   /** 肘窝、膝窝里的缝的单侧宽度（BodyShape）：正好夹得下两层布，各自离开缝壁 thickness，彼此相距 selfDistance */
   readonly crevice: number;
+  /** 膝、小腿、脚背贴地时离地留出的高度（米）：每层布在地上对折成两层，上下两面各离人台、地面 thickness */
+  readonly underfoot: number;
 
   private readonly fabric: Fabric;
   private readonly leash: Float32Array;
   private readonly grounded: boolean;
+  private readonly arms: boolean;
   /** 上一帧末凳面的高度 */
   private stool = 0;
   private readonly edges: Edges;
@@ -188,7 +200,7 @@ export class ClothSolver {
     private readonly gpu: ClothGpu,
     input: ClothInput,
   ) {
-    const { positions, index, fabric, leash, grounded, backstop } = input;
+    const { positions, index, fabric, leash, grounded, arms, layers = 1, backstop } = input;
     this.device = gpu.device;
     this.collarStart = input.collarStart;
     this.count = positions.length / 3;
@@ -203,15 +215,17 @@ export class ClothSolver {
     this.fabric = fabric;
     this.leash = leash;
     this.grounded = grounded;
+    this.arms = arms;
     const { edges, hinges } = clothTopology(input, input.positions, input.collarStart, fabric);
     this.edges = edges;
     this.hinges = hinges;
     this.faceCount = index.length / 3;
     const meanEdge = edges.length.reduce((sum, l) => sum + l, 0) / edges.length.length;
     this.selfDistance = Math.min(2 * fabric.thickness, MESH_SHARE * meanEdge);
-    this.touched = new Uint32Array(this.count);
+    this.touched = new Float64Array(this.count);
     this.crevice = this.selfDistance / 2 + fabric.thickness;
-    this.field = new BodyField(input.figure, this.crevice);
+    this.underfoot = 2 * fabric.thickness + (2 * layers - 1) * this.selfDistance;
+    this.field = new BodyField(input.figure, this.crevice, this.underfoot);
     this.inverseMass = vertexInverseMass(input, fabric.density, input.collarStart);
     this.buffers = this.createBuffers(index, input.overlap, input.open);
     this.passes = this.createPasses(input);
@@ -426,7 +440,8 @@ export class ClothSolver {
         this.velocity[i * 3 + k] = values[(this.count + i) * 4 + k];
       }
     }
-    this.touched.set(new Uint32Array(data, values.byteLength));
+    const touched = new Uint32Array(data, values.byteLength);
+    for (let i = 0; i < this.count; i++) this.touched[i] = fromWords(touched[2 * i], touched[2 * i + 1]);
     this.release(readback);
     if (this.flight === flight) this.flight = null;
   }
@@ -535,6 +550,11 @@ export class ClothSolver {
       if (grabbed && !woven) stretchWithGrip(passes.limitStretch);
       if (passes.buttons) run(passes.buttons.kernel, passes.buttons.count);
       run(passes.constrain[s], count);
+      // 在逐点推离人台之后：手臂四周各点的切平面朝旁边散开，放在前面会被它们拉回去
+      for (let k = 0; passes.limbs && k < LIMB_PASSES; k++) {
+        run(passes.limbs.push[s], faceCount);
+        run(passes.limbs.apply, count);
+      }
       // 放在最后：推离人台时，挤在腋下、肘窝里的布会被推到一起，先分开再推又会挤穿
       run(passes.measureStart, count);
       const iterations = this.grounded ? (s === 0 ? TOGETHER_FIRST : TOGETHER) : SLEEVE_PASSES;
@@ -578,6 +598,7 @@ export class ClothSolver {
     pack(buffers.carried, anchors.carried, undefined, substeps);
     this.field.move(body, reach);
     queue.writeBuffer(buffers.body, 0, this.field.data);
+    if (this.arms) queue.writeBuffer(buffers.limbs, 0, body.sweptLimbs());
     queue.writeBuffer(buffers.params, 0, this.params(substeps, interval, travel, gravity, stool, board));
     this.stool = stool;
   }
@@ -698,7 +719,7 @@ export class ClothSolver {
       plane: this.buffer(perVertex),
       sweep: this.buffer(perVertex),
       body: this.buffer(this.field.data.byteLength),
-      touched: this.buffer(count * 4),
+      touched: this.buffer(count * 8),
       faces: this.buffer(faces),
       edges: this.buffer(edges.pairs as Uint32Array<ArrayBuffer>),
       opposite: this.buffer(edges.opposite as Uint32Array<ArrayBuffer>),
@@ -715,6 +736,7 @@ export class ClothSolver {
       // 长裙在地面堆叠时可同时有数千处边面相交，按边数预留，求解只遍历实际记录。
       crossings: this.buffer(Math.max(MIN_CROSSINGS, edgeCount) * 8),
       counts: this.buffer(8),
+      limbs: this.buffer(LIMBS * 64),
       sum: this.buffer(perVertex),
       bound: this.buffer(new Uint32Array(count).fill(0xffffffff)),
     };
@@ -779,6 +801,7 @@ export class ClothSolver {
       release = { kernels: substeps.map((substep) => bind('releaseButtons', { pulls, substep })), count: open.size };
     }
     return {
+      limbs: this.arms && { push: substeps.map((substep) => bind('pushLimbs', { substep })), apply: bind('applyLimbs') },
       buttons,
       release,
       clearCrossings: bind('clearCrossings'),

@@ -3,8 +3,9 @@ import type { Cut } from '../math/clip';
 import { angleBetween } from '../math/rotation';
 import { roundCone, smoothUnion } from '../math/sdf';
 import type { HandSide } from '../hand/skeleton';
-import { perFigure, type Cone, type Ellipsoid, type Figure, type Primitive } from './figures';
-import { JOINT_SIDE, LEG_JOINTS, SIDES, TORSO_JOINT_COUNT, limbName, baseName, copyFrames, createFrames, torsoJoint, type TorsoFrames } from './skeleton';
+import { HIP_CUT, perFigure, type Cone, type Ellipsoid, type Figure, type Primitive } from './figures';
+import { JOINT_SIDE, LEG_JOINTS, SIDES, TORSO_JOINT_COUNT, limbName, baseName, copyFrames, createFrames, torsoJoint, type LimbJoint, type TorsoFrames } from './skeleton';
+import { MAX_PARTS, PART, common, firstPart, meets, without, type PartSet } from './partSet';
 
 /**
  * 人台的形体：由体型的数据（figures.ts）得到距离场。人台网格、衣服的版型（在人台外加放松量）、布料模拟的碰撞都由这一个距离场得到。
@@ -55,50 +56,53 @@ const isLimb = ({ joint, shape }: Primitive) => {
   return name === 'elbow' || (LEG_JOINTS as readonly string[]).includes(name) || (name === 'shoulder' && shape.kind === 'cone');
 };
 
-/** 一种体型的各部位（基本形的位掩码） */
+/** 一种体型的各部位 */
 export interface BodyParts {
-  all: number;
+  all: PartSet;
   /** 躯干与肩（不含手臂、腿） */
-  trunk: number;
+  trunk: PartSet;
   /** 躯干去掉三角肌：不随手臂转动的部分 */
-  core: number;
-  /** 各侧的手臂（上臂、前臂），或腿（大腿、小腿、脚） */
-  limb: Record<HandSide, number>;
-  /** 各侧整条手臂，连同三角肌：袖子裹着的部分 */
-  arm: Record<HandSide, number>;
+  core: PartSet;
+  /** 各侧摆姿势的肢体（limbJoints）：上臂、前臂，或腿 */
+  limb: Record<HandSide, PartSet>;
+  /** 各侧整条手臂，连同三角肌：袖子裹着的部分。没有手臂的人台为空 */
+  arm: Record<HandSide, PartSet>;
   presses: readonly Press[];
 }
 
-/** 各个人台的肢体从根到末端的三个关节：弯曲处是中间一个 */
-const LIMBS = { upper: ['shoulder', 'elbow', 'wrist'], lower: ['hip', 'knee', 'ankle'] } as const;
-export const limbJoints = ({ half }: Figure, side: HandSide): [number, number, number] => {
-  const [root, bend, end] = LIMBS[half].map((joint) => torsoJoint(limbName(joint, side)));
-  return [root, bend, end];
-};
+/** 肢体从根到末端的三个关节：弯曲处是中间一个 */
+type Chain = [root: number, bend: number, end: number];
+const chain = (names: readonly [LimbJoint, LimbJoint, LimbJoint], side: HandSide) => names.map((name) => torsoJoint(limbName(name, side))) as Chain;
+const armJoints = (side: HandSide) => chain(['shoulder', 'elbow', 'wrist'], side);
+const legJoints = (side: HandSide) => chain(['hip', 'knee', 'ankle'], side);
+/** 这个人台摆姿势的肢体：有手臂的摆手臂，否则摆腿 */
+export const limbJoints = ({ arms }: Figure, side: HandSide): Chain => (arms ? armJoints(side) : legJoints(side));
 
-const maskOf = ({ primitives }: Figure, match: (p: Primitive) => boolean) => primitives.reduce((mask, p, i) => (match(p) ? mask | (1 << i) : mask), 0);
+const partsOf = ({ primitives }: Figure, match: (p: Primitive) => boolean): PartSet => primitives.reduce((set, p, i) => (match(p) ? set + PART[i] : set), 0);
 
 export const bodyParts = perFigure((figure): BodyParts => {
-  const limb = (side: HandSide) => maskOf(figure, (p) => isLimb(p) && JOINT_SIDE[p.joint] === side);
-  const trunk = maskOf(figure, (p) => !isLimb(p));
-  const [left, right] = [limb('left'), limb('right')];
+  if (figure.primitives.length > MAX_PARTS) throw new Error('人台的基本形太多');
+  const trunk = partsOf(figure, (p) => !isLimb(p));
   const arm = (side: HandSide) => {
-    const [shoulder, elbow] = limbJoints(figure, side);
-    return maskOf(figure, (p) => p.joint === shoulder || p.joint === elbow);
+    const [shoulder, elbow] = armJoints(side);
+    return figure.arms ? partsOf(figure, (p) => p.joint === shoulder || p.joint === elbow) : 0;
   };
+  const leg = (side: HandSide) => partsOf(figure, (p) => (legJoints(side) as number[]).includes(p.joint));
+  const presses: Press[] = figure.arms
+    ? SIDES.map((side) => {
+        const [shoulder, elbow] = armJoints(side);
+        return { one: partsOf(figure, (p) => p.joint === elbow), other: partsOf(figure, (p) => p.joint !== elbow && p.joint !== shoulder), joined: 0 };
+      })
+    : [];
+  if (figure.grounded) presses.push({ one: leg('right'), other: leg('left'), joined: trunk });
+  const limb = (side: HandSide) => partsOf(figure, (p) => isLimb(p) && limbJoints(figure, side).includes(p.joint));
   return {
+    limb: { left: limb('left'), right: limb('right') },
     arm: { left: arm('left'), right: arm('right') },
-    all: maskOf(figure, () => true),
+    all: partsOf(figure, () => true),
     trunk,
-    core: maskOf(figure, (p) => JOINT_SIDE[p.joint] === null),
-    limb: { left, right },
-    presses:
-      figure.half === 'lower'
-        ? [{ one: right, other: left, joined: trunk }]
-        : SIDES.map((side) => {
-            const [shoulder, elbow] = limbJoints(figure, side);
-            return { one: maskOf(figure, (p) => p.joint === elbow), other: maskOf(figure, (p) => p.joint !== elbow && p.joint !== shoulder), joined: 0 };
-          }),
+    core: partsOf(figure, (p) => JOINT_SIDE[p.joint] === null),
+    presses,
   };
 });
 
@@ -107,12 +111,14 @@ export const bodyParts = perFigure((figure): BodyParts => {
  * 随弯曲逐渐出现：伸直或稍弯时两段不重叠，没有缝
  */
 export interface Crevice {
+  /** 膝窝；否则为肘窝 */
+  leg: boolean;
   root: number;
   bend: number;
   end: number;
   /** 关节两侧的碰撞体。腿完全折起时，脚跟和骨盆也属于同一对接触面。 */
-  proximal: number;
-  distal: number;
+  proximal: PartSet;
+  distal: PartSet;
   /** 从屈曲的关节到末端的长度（米） */
   length: number;
   /** 当前姿态下：关节的位置、中分面的法线、沿中分面指向开口的方向、单侧宽度（米） */
@@ -123,14 +129,21 @@ export interface Crevice {
 }
 
 /**
- * 可能互相贴上的两部分（位掩码）：前臂与躯干、另一条手臂（同侧的上臂由 Crevice 处理），两条腿。
+ * 可能互相贴上的两部分：前臂与躯干、另一条手臂（同侧的上臂由 Crevice 处理），两条腿。
  * joined：两部分都长在它上面（骨盆），缝到那里为止
  */
 interface Press {
-  one: number;
-  other: number;
-  joined: number;
+  one: PartSet;
+  other: PartSet;
+  joined: PartSet;
 }
+
+/** 两侧的上臂与前臂（人台没有手，前臂在手腕处以半球收尾）。没有手臂的人台为空 */
+const createLimbs = (figure: Figure): { joint: number; shape: Cone }[] => {
+  if (!figure.arms) return [];
+  const arms = SIDES.flatMap((side) => armJoints(side).slice(0, 2));
+  return figure.primitives.flatMap(({ joint, shape }) => (shape.kind === 'cone' && arms.includes(joint) ? [{ joint, shape }] : []));
+};
 
 /** 缝开始出现、完全张开时关节弯曲的角度（弧度） */
 const CREVICE_START = MathUtils.degToRad(50);
@@ -138,21 +151,28 @@ const CREVICE_FULL = MathUtils.degToRad(90);
 const KNEE_FOLD_START = MathUtils.degToRad(110);
 const KNEE_FOLD_FULL = MathUtils.degToRad(140);
 
-const createCrevices = (figure: Figure): Crevice[] =>
-  SIDES.map((side) => {
-    const [root, bend, end] = limbJoints(figure, side);
-    const pelvis = figure.grounded ? bodyParts(figure).trunk : 0;
-    const proximal = pelvis | maskOf(figure, (p) => p.joint === root && p.shape.kind === 'cone');
-    const distal = maskOf(figure, (p) => (p.joint === bend && p.shape.kind === 'cone') || (figure.grounded && p.joint === end));
+const createCrevices = (figure: Figure): Crevice[] => {
+  const crevice = ([root, bend, end]: Chain, leg: boolean): Crevice => {
+    const pelvis = leg ? bodyParts(figure).trunk : 0;
+    const proximal = pelvis + partsOf(figure, (p) => p.joint === root && p.shape.kind === 'cone');
+    const distal = partsOf(figure, (p) => (p.joint === bend && p.shape.kind === 'cone') || (leg && p.joint === end));
     const length = figure.rest[bend].distanceTo(figure.rest[end]);
-    return { root, bend, end, proximal, distal, length, at: new Vector3(), across: new Vector3(), into: new Vector3(), width: 0 };
-  });
+    return { leg, root, bend, end, proximal, distal, length, at: new Vector3(), across: new Vector3(), into: new Vector3(), width: 0 };
+  };
+  return SIDES.flatMap((side) => [
+    ...(figure.arms ? [crevice(armJoints(side), false)] : []),
+    ...(figure.grounded ? [crevice(legJoints(side), true)] : []),
+  ]);
+};
+
+/** 形体上的平切。上半身人台的胯只在显示时平切：真人那里连着大腿，碰撞用的形体留着圆头，否则长过胯的衣摆荡进切口下面，会被硬边钩住 */
+export const solidCut = ({ cut }: Primitive): Cut | null | undefined => (cut === HIP_CUT ? null : cut);
 
 /** 各基本形（连同它的平切）的距离（静止姿态的人体空间中的点） */
 function primitiveDistance(p: Primitive, x: number, y: number, z: number): number {
-  const d = shapeDistance(p.shape, x, y, z);
-  if (!p.cut) return d;
-  const { point, normal } = p.cut;
+  const d = shapeDistance(p.shape, x, y, z), cut = solidCut(p);
+  if (!cut) return d;
+  const { point, normal } = cut;
   return Math.max(d, (x - point.x) * normal.x + (y - point.y) * normal.y + (z - point.z) * normal.z);
 }
 
@@ -187,22 +207,26 @@ export class BodyShape {
   private readonly before: TorsoFrames;
   /** 各基本形包围球的球心在当前姿态下的位置（每个 3 个数）：nearby 先用它粗筛，免去逐个基本形变换、求距离 */
   private readonly centers: Float64Array;
-  /** 各基本形（与位掩码同序）上的点在这一次 setPose 中移动距离的上界（米）；第一次为无穷大 */
+  /** 各基本形上的点在这一次 setPose 中移动距离的上界（米）；第一次为无穷大 */
   readonly motion: Float64Array;
   readonly crevices: readonly Crevice[];
+  private readonly limbs: ReturnType<typeof createLimbs>;
   /** 小腿和脚。深屈膝时与臀腿分开求表面，避免平滑合并封住两者之间的空隙。 */
-  readonly shins: number;
-  /** 各部位的位掩码，供 distance 等只算其中一部分 */
+  readonly shins: PartSet;
+  /** 各部位，供 distance 等只算其中一部分 */
   readonly parts: BodyParts;
 
-  /** figure：体型；crevice：肘窝、膝窝里，前臂贴着躯干、两腿相贴处的缝的单侧宽度（米），由要夹在里面的布料决定；0 为没有缝 */
+  /** figure：体型；crevice：肘窝、膝窝里，前臂贴着躯干、两腿相贴处的缝的单侧宽度（米），由要夹在里面的布料决定；0 为没有缝。
+   *  underfoot：膝、小腿、脚背贴地时离地留出的高度（米），压在下面的布都要放得下 */
   constructor(
     private readonly figure: Figure,
     readonly crevice = 0,
+    private readonly underfoot = 2 * crevice,
   ) {
     this.parts = bodyParts(figure);
     this.crevices = createCrevices(figure);
-    this.shins = maskOf(figure, (p) => baseName(p.joint) === 'knee' || baseName(p.joint) === 'ankle');
+    this.limbs = createLimbs(figure);
+    this.shins = partsOf(figure, (p) => baseName(p.joint) === 'knee' || baseName(p.joint) === 'ankle');
     this.centers = new Float64Array(figure.primitives.length * 3);
     this.motion = new Float64Array(figure.primitives.length).fill(Infinity);
     this.before = createFrames(figure);
@@ -230,7 +254,7 @@ export class BodyShape {
         this.toRest[o + 9 + r] = rest.getComponent(r) - (m[r * 3] * P.x + m[r * 3 + 1] * P.y + m[r * 3 + 2] * P.z);
       }
     }
-    primitives.forEach((p, i) => center.copy(p.center).sub(joints[p.joint]).applyQuaternion(frames.q[p.joint]).add(frames.p[p.joint]).toArray(this.centers, i * 3));
+    primitives.forEach((p, i) => toWorld(this.figure, frames, p.joint, p.center, center).toArray(this.centers, i * 3));
     if (this.crevice > 0) for (const c of this.crevices) this.openCrevice(c, frames);
     return this;
   }
@@ -266,7 +290,7 @@ export class BodyShape {
     fore.subVectors(frames.p[c.end], at).normalize();
     const flexion = Math.PI - upper.angleTo(fore);
     // 小腿贴向大腿时，膝窝里的裤管折回，夹层由两层增加到四层。
-    const fold = this.figure.grounded ? MathUtils.smoothstep(flexion, KNEE_FOLD_START, KNEE_FOLD_FULL) : 0;
+    const fold = c.leg ? MathUtils.smoothstep(flexion, KNEE_FOLD_START, KNEE_FOLD_FULL) : 0;
     c.width = this.crevice * MathUtils.smoothstep(flexion, CREVICE_START, CREVICE_FULL) * (1 + fold);
     c.across.subVectors(upper, fore).normalize();
     c.into.addVectors(upper, fore).normalize();
@@ -275,7 +299,7 @@ export class BodyShape {
   /** 深屈膝时，让臀部和大腿的显示网格为夹住的布留出与碰撞体相同的空间。 */
   compressThighs(rest: ArrayLike<number>, posed: Float32Array): void {
     for (const c of this.crevices) {
-      if (c.width <= this.crevice) continue;
+      if (!c.leg || c.width <= this.crevice) continue;
       const knee = this.figure.rest[c.bend];
       const fold = c.width / this.crevice - 1;
       const reach = 4 * c.width;
@@ -287,8 +311,8 @@ export class BodyShape {
         const blend = ankleBlend(c, into);
         if (!blend) continue;
         const mask = this.nearby(x, y, z, reach);
-        if (!(mask & c.distal) || !(mask & c.proximal)) continue;
-        const thigh = this.union(mask & ~this.shins), shin = this.union(mask & this.shins);
+        if (!meets(mask, c.distal) || !meets(mask, c.proximal)) continue;
+        const thigh = this.union(without(mask, this.shins)), shin = this.union(common(mask, this.shins));
         const plane = c.width - offset.dot(c.across);
         const depth = MathUtils.lerp(plane, compressedDistance(thigh, shin, c.width), blend);
         if (depth <= 0) continue;
@@ -302,12 +326,33 @@ export class BodyShape {
   }
 
   /**
-   * 离一点 reach 以内的基本形（位掩码）：碰撞时每帧先筛一次，子步中只计算这几个。
+   * 手臂的圆台在这一次 setPose 前后的位置与半径，每个 16 个数：前两端、后两端，各为球心与半径。没有手臂的人台为空。
+   * 弯起的手臂收进肘窝里那条缝的宽度：布夹在缝里，按原来的粗细推会和缝相争
+   */
+  sweptLimbs(): Float32Array<ArrayBuffer> {
+    const { figure, crevices, limbs, last, pose } = this;
+    const out = new Float32Array(limbs.length * 16);
+    limbs.forEach(({ joint, shape: { a, b, r1, r2 } }, i) => {
+      const slot = crevices.find(({ root, bend }) => joint === root || joint === bend)!.width;
+      const write = (frames: TorsoFrames, end: Vector3, radius: number, o: number) => {
+        toWorld(figure, frames, joint, end, center).toArray(out, o);
+        out[o + 3] = radius - slot;
+      };
+      [last, pose].forEach((frames, k) => {
+        write(frames, a, r1, i * 16 + k * 8);
+        write(frames, b, r2, i * 16 + k * 8 + 4);
+      });
+    });
+    return out;
+  }
+
+  /**
+   * 离一点 reach 以内的基本形：碰撞时每帧先筛一次，子步中只计算这几个。
    * 距离超过 reach + blend 的基本形对 reach 以内的距离没有影响
    */
-  private nearby(x: number, y: number, z: number, reach: number): number {
+  private nearby(x: number, y: number, z: number, reach: number): PartSet {
     const { primitives } = this.figure;
-    let mask = 0;
+    let mask: PartSet = 0;
     const c = this.centers;
     for (let i = 0; i < primitives.length; i++) {
       const p = primitives[i];
@@ -318,7 +363,7 @@ export class BodyShape {
       this.restPoint(p.joint, x, y, z, rest);
       const d = primitiveDistance(p, rest.x, rest.y, rest.z);
       if (d <= reach + p.blend) {
-        mask |= 1 << i;
+        mask += PART[i];
         parts[i] = d;
       }
     }
@@ -335,50 +380,51 @@ export class BodyShape {
     return this.motion.reduce((max, travel) => Math.max(max, travel), 0);
   }
 
-  /** 有符号距离。梯度的各次采样沿用原来的掩码，保持参与平滑合并的基本形一致。 */
+  /** 有符号距离。梯度的各次采样沿用原来的集合，保持参与平滑合并的基本形一致。 */
   distance(x: number, y: number, z: number, mask = this.parts.all): number {
     const { primitives } = this.figure;
-    for (let bits = mask; bits; bits &= bits - 1) {
-      const i = firstPart(bits), p = primitives[i];
+    for (let left = mask, i; left; left -= PART[i]) {
+      i = firstPart(left);
+      const p = primitives[i];
       this.restPoint(p.joint, x, y, z, rest);
       parts[i] = primitiveDistance(p, rest.x, rest.y, rest.z);
     }
     return this.combine(x, y, z, mask);
   }
 
-  private union(mask: number): number {
+  private union(mask: PartSet): number {
     if (!mask) return Infinity;
-    let d = parts[firstPart(mask)];
-    for (let bits = mask & (mask - 1); bits; bits &= bits - 1) {
-      const i = firstPart(bits);
+    let i = firstPart(mask), d = parts[i];
+    for (let left = mask - PART[i]; left; left -= PART[i]) {
+      i = firstPart(left);
       d = smoothUnion(d, parts[i], this.figure.primitives[i].blend);
     }
     return d;
   }
 
-  private combine(x: number, y: number, z: number, mask: number): number {
+  private combine(x: number, y: number, z: number, mask: PartSet): number {
     let d = this.union(mask);
     if (this.crevice === 0) return d;
     // 膝、脚背贴地时，两面之间仍要容得下布。只裁去碰撞体伸向地面的余量，不抬高整个人台。
-    if (this.figure.grounded) d = Math.max(d, 2 * this.crevice - y);
+    if (this.figure.grounded) d = Math.max(d, this.underfoot - y);
     for (const { one, other, joined } of this.parts.presses) {
-      if (!(mask & one) || !(mask & other)) continue;
+      if (!meets(mask, one) || !meets(mask, other)) continue;
       // 离两者一样远的面是正中间，两侧各让出 crevice
-      const apart = Math.abs(nearest(mask & one) - nearest(mask & other)) / 2;
-      d = Math.max(d, Math.min(this.crevice - apart, nearest(mask & joined)));
+      const apart = Math.abs(nearest(common(mask, one)) - nearest(common(mask, other))) / 2;
+      d = Math.max(d, Math.min(this.crevice - apart, nearest(common(mask, joined))));
     }
     for (const c of this.crevices) {
-      if (!c.width || !(mask & c.proximal) || !(mask & c.distal)) continue;
+      if (!c.width || !meets(mask, c.proximal) || !meets(mask, c.distal)) continue;
       const dx = x - c.at.x, dy = y - c.at.y, dz = z - c.at.z;
       const into = dx * c.into.x + dy * c.into.y + dz * c.into.z;
       if (into <= 0) continue;
       const across = Math.abs(dx * c.across.x + dy * c.across.y + dz * c.across.z);
       const slot = Math.max(d, Math.min(c.width, into) - across);
-      const blend = this.shins && ankleBlend(c, into);
+      const blend = c.leg && ankleBlend(c, into);
       if (blend) {
         // 膝窝到脚跟只留一条连续的缝。靠近脚跟时沿两侧实际表面等距分开，
         // 否则独立的脚跟缝会与膝窝中分面交叉，留下夹住裤片的死角。
-        const thigh = this.union(mask & ~this.shins), shin = this.union(mask & this.shins);
+        const thigh = this.union(without(mask, this.shins)), shin = this.union(common(mask, this.shins));
         const gap = compressedDistance(Math.min(thigh, shin), Math.max(thigh, shin), c.width);
         d = MathUtils.lerp(slot, Math.max(d, gap), blend);
       } else d = slot;
@@ -387,7 +433,7 @@ export class BodyShape {
   }
 
   /** 距离场的梯度方向（单位向量，指向外侧） */
-  normal(x: number, y: number, z: number, mask: number, out: Vector3): Vector3 {
+  normal(x: number, y: number, z: number, mask: PartSet, out: Vector3): Vector3 {
     this.gradient(x, y, z, mask, out);
     return out.normalize();
   }
@@ -396,7 +442,7 @@ export class BodyShape {
    * 距离场的梯度（四面体差分，写入 out），返回该点的距离（四个采样的平均）。
    * 椭球的距离是近似的、平滑合并处距离也被压缩，梯度的长度不总是 1，沿它投影到表面要除以长度的平方
    */
-  gradient(x: number, y: number, z: number, mask: number, out: Vector3): number {
+  gradient(x: number, y: number, z: number, mask: PartSet, out: Vector3): number {
     const h = 5e-4;
     const a = this.distance(x + h, y - h, z - h, mask);
     const b = this.distance(x - h, y - h, z + h, mask);
@@ -414,7 +460,7 @@ export class BodyShape {
   skin(x: number, y: number, z: number, mask = this.parts.all): [number, number][] {
     const nearest = new Map<number, number>();
     for (const [i, p] of this.figure.primitives.entries()) {
-      if (!(mask & (1 << i))) continue;
+      if (!meets(mask, PART[i])) continue;
       this.restPoint(p.joint, x, y, z, rest);
       const d = primitiveDistance(p, rest.x, rest.y, rest.z);
       nearest.set(p.joint, Math.min(nearest.get(p.joint) ?? Infinity, d));
@@ -446,6 +492,10 @@ function compressedDistance(side: number, opposite: number, width: number): numb
   return Math.max(side, width + (side - opposite) / 2);
 }
 
+/** 静止姿态下固定在骨骼上的一点，在 frames 的姿态下的位置 */
+const toWorld = ({ rest }: Figure, { p, q }: TorsoFrames, joint: number, at: Vector3, out: Vector3): Vector3 =>
+  out.copy(at).sub(rest[joint]).applyQuaternion(q[joint]).add(p[joint]);
+
 /** 骨骼的刚体变换（12 个数一组：3×3 旋转行优先与平移）作用于一点 */
 function transform(m: Float64Array, joint: number, x: number, y: number, z: number, out: Vector3): Vector3 {
   const o = joint * 12;
@@ -460,16 +510,16 @@ function transform(m: Float64Array, joint: number, x: number, y: number, z: numb
 /** 蒙皮权重的过渡尺度（米）：与基本形的平滑合并尺度相当 */
 const SKIN_FALLOFF = 0.03;
 
-/** distance 中各基本形的距离（每帧要算几十万次，复用同一个数组；位掩码最多 31 个） */
-const parts = new Float64Array(31);
+/** distance 中各基本形的距离（每帧要算几十万次，复用同一个数组） */
+const parts = new Float64Array(MAX_PARTS);
 
-/** 每次取最低的置位，按原来的顺序合并，只遍历实际靠近这个点的部位。 */
-const firstPart = (mask: number) => 31 - Math.clz32(mask & -mask);
-
-/** 掩码中各基本形的距离（parts）的最小值 */
-function nearest(mask: number): number {
+/** 集合中各基本形的距离（parts）的最小值 */
+function nearest(mask: PartSet): number {
   let min = Infinity;
-  for (; mask; mask &= mask - 1) min = Math.min(min, parts[firstPart(mask)]);
+  for (let i; mask; mask -= PART[i]) {
+    i = firstPart(mask);
+    min = Math.min(min, parts[i]);
+  }
   return min;
 }
 

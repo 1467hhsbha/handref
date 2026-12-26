@@ -70,7 +70,7 @@ export function reach(figure: Figure, { end, dofs }: Handle, start: TorsoAngles,
   const goal = target.clone();
   if (figure.grounded) goal.y -= torsoFrames(figure, start, seat).p[PELVIS].y - figure.offsets[PELVIS].y;
   // 下装的净间距已经包含接触余量，不能再用袖子的绕障余量把两脚分开。
-  const margin = figure.half === 'upper' ? SLEEVE_MARGIN : 0;
+  const margin = figure.arms ? SLEEVE_MARGIN : 0;
   const room = new Float64Array(roomSamples(figure));
   const angles = [...current];
   const write = (values: Float64Array) => dofs.forEach((i, k) => (angles[i] = values[k]));

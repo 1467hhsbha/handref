@@ -1,16 +1,15 @@
 import { Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { BodyField } from '../src/garment/BodyField';
-import { ClothGpu } from '../src/garment/clothGpu';
+import { ClothGpu, field as bodyField } from '../src/garment/clothGpu';
 import { ClothSimulation } from '../src/garment/ClothSimulation';
 import { garmentSpec, sizedGarment } from '../src/garment/garments';
 import { buildGarment } from '../src/garment/pattern';
 import { BodyShape } from '../src/torso/bodyShape';
 import { createTorsoPose, torsoPoseFromAngles } from '../src/torso/joints';
 import { standingAngles, torsoAnglesById } from '../src/torso/presets';
-import { createFrames, torsoForwardKinematics, TORSO_JOINT_COUNT } from '../src/torso/skeleton';
+import { createFrames, torsoForwardKinematics } from '../src/torso/skeleton';
 import common from '../src/garment/shaders/common.wgsl?raw';
-import body from '../src/garment/shaders/body.wgsl?raw';
 import { selfCrossings } from './selfIntersection';
 import { instance } from './webgpu';
 
@@ -22,18 +21,20 @@ beforeAll(async () => {
 
 /** 各点的均方根速度（米 / 秒） */
 const rms = (velocity: Float32Array) => Math.sqrt(velocity.reduce((sum, v) => sum + v * v, 0) / (velocity.length / 3));
-const meshOf = (kind: 'trousers' | 'shirt') => buildGarment(sizedGarment(garmentSpec(kind, 'regular', 'female'), null));
+const meshOf = (kind: 'trousers' | 'shirt' | 'daxiushan') => buildGarment(sizedGarment(garmentSpec(kind, 'regular', 'female'), null));
 
 describe('显卡上的人台距离场', () => {
   /** 在显卡上求各点（xyz，w 为第几个姿态）的距离 */
   async function distances(field: BodyField, points: Float32Array<ArrayBuffer>, grounded: boolean): Promise<Float32Array> {
     const { device } = gpu;
-    const code = `${common}\nconst JOINTS = ${TORSO_JOINT_COUNT}u;\n${body}
+    const code = `${common}\n${bodyField}
       @group(0) @binding(0) var<uniform> params: Params;
       @group(0) @binding(1) var<storage, read_write> points: array<vec4f>;
       @compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id: vec3u) {
         let p = points[id.x];
-        points[id.x].w = bodyDistance(u32(p.w), p.xyz, (1u << body.count) - 1u);
+        var all = PartSet();
+        for (var k = 0u; k < body.count; k++) { all[k / 32u] |= 1u << (k % 32u); }
+        points[id.x].w = bodyDistance(u32(p.w), p.xyz, all);
       }`;
     const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code }) } });
     const buffer = (data: ArrayBuffer, usage: number) => {
@@ -58,13 +59,15 @@ describe('显卡上的人台距离场', () => {
     return new Float32Array(readback.getMappedRange().slice(0)).filter((_, i) => i % 4 === 3);
   }
 
-  it.each([['trousers', 'squat'], ['trousers', 'seiza'], ['shirt', 'akimbo']] as const)('与 CPU 的人台一致，含关节的缝和帧初、帧末的姿态（%s %s）', async (kind, pose) => {
+  it.each([['trousers', 'squat'], ['trousers', 'seiza'], ['shirt', 'akimbo'], ['daxiushan', 'akimbo+squat']] as const)('与 CPU 的人台一致，含关节的缝和帧初、帧末的姿态（%s %s）', async (kind, pose) => {
     const { figure } = meshOf(kind);
-    const frames = (id: string) => torsoForwardKinematics(torsoPoseFromAngles(id === 'stand' ? standingAngles(figure) : torsoAnglesById(id), createTorsoPose()), createFrames(figure));
-    const crevice = 0.005, from = frames('stand'), to = frames(pose);
-    const field = new BodyField(figure, crevice);
-    field.move(new BodyShape(figure, crevice).setPose(from).setPose(to), 0);
-    const ends = [new BodyShape(figure, crevice).setPose(from), new BodyShape(figure, crevice).setPose(to)];
+    // 全身人台的姿势由上身、下身两个预设相加：手肘、膝窝同时弯起
+    const anglesOf = (id: string) => id.split('+').map(torsoAnglesById).reduce((a, b) => a.map((v, i) => v + b[i]));
+    const frames = (id: string) => torsoForwardKinematics(torsoPoseFromAngles(id === 'stand' ? standingAngles(figure) : anglesOf(id), createTorsoPose()), createFrames(figure));
+    const crevice = 0.005, underfoot = 0.012, from = frames('stand'), to = frames(pose);
+    const field = new BodyField(figure, crevice, underfoot);
+    field.move(new BodyShape(figure, crevice, underfoot).setPose(from).setPose(to), 0);
+    const ends = [new BodyShape(figure, crevice, underfoot).setPose(from), new BodyShape(figure, crevice, underfoot).setPose(to)];
     // 在关节周围的格点上取样：缝、平滑合并都在那里
     const points: number[] = [], expected: number[] = [];
     ends.forEach((shape, end) => shape.pose.p.forEach((p) => {

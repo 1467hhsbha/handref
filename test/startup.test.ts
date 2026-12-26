@@ -12,15 +12,15 @@ it('上装不下载模型，腿模失败不影响手部，重试仅下载失败�
   const fetch = vi.fn(async (url: string) => new Response(readFileSync('public' + url)))
     .mockResolvedValueOnce(new Response(null, { status: 503 }));
   vi.stubGlobal('fetch', fetch);
-  await models.prepare('upper');
+  await models.prepare(null);
   expect(fetch).not.toHaveBeenCalled();
-  await expect(models.prepare('lower')).rejects.toThrow('503');
-  await models.prepare('hands');
+  await expect(models.prepare('legs')).rejects.toThrow('503');
+  await models.prepare('hand-right');
   const hand = models.hand;
   expect(hand.geometry.attributes.position.count).toEqual(hand.geometry.attributes.skinWeight.count);
-  await models.prepare('lower');
-  expect(models.legs.attributes.skinWeight.count).toEqual(models.legs.attributes.position.count);
-  await models.prepare('hands');
+  await models.prepare('legs');
+  expect(models.form('legs').attributes.skinWeight.count).toEqual(models.form('legs').attributes.position.count);
+  await models.prepare('hand-right');
   expect(models.hand).toBe(hand);
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/models/legs.glb', '/models/hand-right.glb', '/models/legs.glb']);
 });
@@ -30,8 +30,8 @@ it('快速切到上装时取消尚未完成的手模，过期的响应不能改�
   const request = Promise.withResolvers<Response>();
   const fetch = vi.fn((_path: string, _init: RequestInit) => request.promise);
   vi.stubGlobal('fetch', fetch);
-  const old = models.prepare('hands');
-  expect(await models.prepare('upper')).toBe(true);
+  const old = models.prepare('hand-right');
+  expect(await models.prepare(null)).toBe(true);
   expect(fetch.mock.calls[0][1].signal?.aborted).toBe(true);
   request.resolve(new Response(null, { status: 404 }));
   expect(await old).toBe(false);

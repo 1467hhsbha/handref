@@ -1,5 +1,5 @@
 import { TORSO_JOINT_COUNT, type TorsoFrames } from '../torso/skeleton';
-import type { UpperFigure } from '../torso/figures';
+import type { TopFigure } from '../torso/figures';
 import type { FabricTuning, GarmentKind, ShirtFit } from './garments';
 import type { CutSheet } from './cut';
 import type { Trims } from './trims';
@@ -29,9 +29,9 @@ export interface ClothShape {
   pose: PoseArrays;
 }
 
-/** 衣服网格的三角形里连续的一段，同一种材料：布，皮革（带身、带环），牛角（方扣、扣针） */
+/** 衣服网格的三角形里连续的一段，同一种材料：布，另一块颜色的布（布腰带），皮革（带身、带环），牛角（方扣、扣针） */
 export interface GarmentPart {
-  material: 'cloth' | 'leather' | 'horn';
+  material: 'cloth' | 'sash' | 'leather' | 'horn';
   start: number;
   count: number;
 }
@@ -57,7 +57,7 @@ export interface DressedGarment {
 }
 
 export interface DressOptions {
-  upperFigure: UpperFigure;
+  upperFigure: TopFigure;
   kind: GarmentKind;
   fit: ShirtFit;
   /** 衬衫袖口到手臂的哪里（SLEEVE_LENGTH）；其他衣服不可调，为最长 */

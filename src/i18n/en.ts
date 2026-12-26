@@ -86,7 +86,7 @@ export const en: Messages = {
   },
   garment: {
     title: 'Garment',
-    kinds: { shirt: 'Shirt', coat: 'Coat', down: 'Down jacket', pleated: 'Pleated skirt', skirt: 'Long skirt', trousers: 'Trousers' },
+    kinds: { shirt: 'Shirt', coat: 'Coat', down: 'Down jacket', yukata: 'Yukata', daxiushan: 'Daxiushan', pleated: 'Pleated skirt', skirt: 'Long skirt', trousers: 'Trousers', yukataSkirt: 'Yukata' },
     figure: 'Cut',
     figures: { male: 'Men’s', female: 'Women’s' },
     fit: 'Fit',

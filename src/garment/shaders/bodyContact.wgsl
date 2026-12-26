@@ -5,8 +5,8 @@
 @group(0) @binding(1) var<storage, read> x: array<vec4f>;
 @group(0) @binding(2) var<storage, read> velocity: array<vec4f>;
 @group(0) @binding(3) var<storage, read_write> carried: array<vec4f>;
-/** 各点本帧接触的人台部位掩码，0 表示没有接触：细分布面时沿用同一组部位 */
-@group(0) @binding(4) var<storage, read_write> touched: array<u32>;
+/** 各点本帧接触的人台部位，空集表示没有接触：细分布面时沿用同一组部位 */
+@group(0) @binding(4) var<storage, read_write> touched: array<PartSet>;
 /** 切平面：外法线与偏移，离人台的距离 = normal·x + w + (1 − t)·normal·sweep，t 为子步在一帧中的位置 */
 @group(0) @binding(5) var<storage, read_write> plane: array<vec4f>;
 /** 那里的人台表面在一帧内的位移，w 为会不会碰到 */
@@ -27,7 +27,7 @@ fn findBody(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
   if (i >= params.vertexCount) { return; }
   let p = x[i].xyz;
-  touched[i] = 0u;
+  touched[i] = PartSet();
   sweep[i] = vec4f(0.0);
   if (x[i].w > 0.0) { touchBody(i, p); }
   if (params.floor == 0.0) { lead(i, p); }
@@ -35,13 +35,13 @@ fn findBody(@builtin(global_invocation_id) id: vec3u) {
 
 fn touchBody(i: u32, p: vec3f) {
   let around = nearby(END, p, params.thickness + REACH);
-  if (around == 0u) { return; }
+  if (isEmpty(around)) { return; }
   let part = closestPart(around);
   // 没有动的部位不经过坐标变换，免得舍入误差当成移动
   var start = p;
   if (body.primitives[part].moved > 0.0) { start = carry(p, body.primitives[part].joint, START, END); }
   let mask = nearby(END, start, params.thickness + REACH);
-  if (mask == 0u) { return; }
+  if (isEmpty(mask)) { return; }
   let d = combine(END, start, mask);
   let own = max(length(velocity[i].xyz) * params.h * params.substeps, body.grip);
   if (d - params.thickness > moved(mask) + own + params.distance + params.slack) { return; }
@@ -51,9 +51,9 @@ fn touchBody(i: u32, p: vec3f) {
   sweep[i] = vec4f(start - p, 1.0);
 }
 
-fn moved(mask: u32) -> f32 {
+fn moved(mask: PartSet) -> f32 {
   var most = 0.0;
-  for (var bits = mask; bits != 0u; bits &= bits - 1u) { most = max(most, body.primitives[firstTrailingBit(bits)].moved); }
+  for (var left = mask; !isEmpty(left); left = dropFirst(left)) { most = max(most, body.primitives[firstPart(left)].moved); }
   return most;
 }
 

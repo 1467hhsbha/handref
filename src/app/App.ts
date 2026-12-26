@@ -17,7 +17,7 @@ import { errorText, type LocalizedText } from '../i18n';
 import { CameraRig, type Framing } from '../render/CameraRig';
 import { Lighting } from '../render/Lighting';
 import { Shading } from '../render/Shading';
-import { applyTracking, freezeTracking, shownHalf, shownSides, type AppState, type Store } from '../state';
+import { applyTracking, figureWorn, freezeTracking, shownHalf, shownSides, type AppState, type Store } from '../state';
 import { HandTracker, type TrackingFrame } from '../tracking/HandTracker';
 import type { TrackingRecorder } from '../tracking/TrackingRecorder';
 import { download } from '../ui/controls';
@@ -26,7 +26,6 @@ import { WebcamPreview } from '../ui/WebcamPreview';
 import { GarmentController } from './GarmentController';
 import { HandsController } from './HandsController';
 import { HAND_VIEWS, TORSO_VIEWS } from './views';
-import { figureFor } from '../torso/figures';
 
 const PAPER = '#f4f1ea';
 /** 主体总是以原点为中心摆放，镜头与光照都围绕原点 */
@@ -134,8 +133,8 @@ export class App {
   private get garment(): GarmentController {
     if (!this.garmentController) {
       const s = this.store.get();
-      const figure = figureFor(shownHalf(s)!, s.garment.upperFigure);
-      this.garmentController = new GarmentController(figure, () => this.models.legs, this.renderer.domElement, this.rig.camera, this.store, (failure) => {
+      const figure = figureWorn(s, shownHalf(s)!);
+      this.garmentController = new GarmentController(figure, (name) => this.models.form(name), this.renderer.domElement, this.rig.camera, this.store, (failure) => {
         if (failure || this.store.get().garment.failure) this.store.update((s) => (s.garment.failure = failure));
       });
       this.scene.add(this.garmentController.model.root);
@@ -271,8 +270,8 @@ export class App {
       const sizeChanged = next.kind !== before.kind ||
         (half === 'upper' && (s.garment.upperFigure !== prev.garment.upperFigure || s.garment.fit !== prev.garment.fit || s.garment.sleeve !== prev.garment.sleeve)) ||
         (next.kind === 'pleated' && s.garment.pleatedLength !== prev.garment.pleatedLength);
-      // 下装重播第一帧立即回到站立，此后镜头由画面中实际的骨架驱动，避免叠加第二段镜头动画。
-      if (poseChanged || (sizeChanged && !this.rig.manual)) this.reframe(this.rig.framing, half === 'lower');
+      // 蒙皮的人台重播第一帧立即回到站立，此后镜头由画面中实际的骨架驱动，避免叠加第二段镜头动画。
+      if (poseChanged || (sizeChanged && !this.rig.manual)) this.reframe(this.rig.framing, figureWorn(s, half).mesh !== null);
     }
   }
 
@@ -329,7 +328,8 @@ export class App {
     // 打开页面、第一次切到人台或换一件时，画面里还没有主体
     this.container.classList.toggle('loading', this.showsGarment && this.garment.preparing);
     const s = this.store.get();
-    if (s.subject === 'lower' && s.garment.lower.presetId && !this.rig.manual && this.garment.framingMoved) {
+    const half = shownHalf(s);
+    if (half && s.garment[half].presetId && !this.rig.manual && this.garment.framingMoved) {
       this.rig.follow(this.garment.framingPoints(), this.toolbarFraction);
     }
     this.rig.update(dt);

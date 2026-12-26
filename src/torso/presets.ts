@@ -28,7 +28,7 @@ const UPPER_PRESETS: readonly TorsoPreset[] = [
   {
     // 叉腰：肘部向外撑开，上臂内旋使前臂在身体两侧的平面内弯向腰部
     id: 'akimbo',
-    spec: { central: { chest: { flexion: -3 } }, both: { shoulder: { sideways: 45, forward: -8, rotation: 80 }, elbow: { flexion: 95, pronation: 10 } } },
+    spec: { central: { chest: { flexion: -3 } }, both: { shoulder: { sideways: 45, forward: -8, rotation: 80 }, elbow: { flexion: 88, pronation: 10 } } },
   },
   {
     // 端着东西：上臂贴近身体，前臂水平向前
@@ -169,6 +169,6 @@ export function torsoAnglesById(id: string): TorsoAngles {
 }
 
 /** 穿衣和重放预设的共同起点。 */
-export function standingAngles({ half }: Figure): TorsoAngles {
-  return torsoAnglesById(FIRST_PRESET[half]);
+export function standingAngles({ arms }: Figure): TorsoAngles {
+  return torsoAnglesById(FIRST_PRESET[arms ? 'upper' : 'lower']);
 }

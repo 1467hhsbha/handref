@@ -1,14 +1,14 @@
 import type { ArchiveStatus } from './garment/clothArchive';
 import type { ClothFailure } from './garment/clothProtocol';
-import { GARMENT_KINDS, SLEEVE_LENGTH, defaultTuning, type FabricTuning, type GarmentKind, type KindOf, type ShirtFit } from './garment/garments';
-import { DEFAULT_WIND, type WindState } from './garment/Wind';
+import { GARMENT_KINDS, SLEEVE_LENGTH, defaultTuning, figureOf, type FabricTuning, type GarmentKind, type KindOf, type ShirtFit } from './garment/garments';
+import { CALM, DEFAULT_WIND, type WindState } from './garment/Wind';
 import type { HandStyle } from './hand/body';
 import type { JointAngles } from './hand/joints';
 import { anglesById } from './hand/presets';
 import type { HandSide } from './hand/skeleton';
 import type { Locale } from './i18n';
 import { approach } from './torso/limbRoom';
-import { figureFor, HALVES, type Half, type UpperFigure } from './torso/figures';
+import { figureFor, HALVES, type Figure, type Half, type UpperFigure } from './torso/figures';
 import type { TorsoAngles } from './torso/joints';
 import { FIRST_PRESET, presetSeat, torsoAnglesById } from './torso/presets';
 import { limbName, torsoJoint } from './torso/skeleton';
@@ -54,6 +54,8 @@ export interface DressedHalf<K extends GarmentKind = GarmentKind> {
   presetId: string | null;
   /** 微调后 presetId 清空，仍保留落座时的座位。 */
   seat: ReturnType<typeof presetSeat>;
+  /** 吹着这半身衣服的风 */
+  wind: WindState;
   editing: number | null;
 }
 
@@ -82,7 +84,7 @@ export interface AppState {
    * 与各自穿哪件、什么姿势（DressedHalf）。
    * failure：本次布料计算的错误，仅用于提示和诊断，不保存到配置；
    * fineTuning：开启了关节微调，画面上显示可拖动的关节点；
-   * wind：吹着下装的风；held：风中定格，布停在这一刻
+   * held：风中定格，布停在这一刻
    */
   garment: {
     upperFigure: UpperFigure;
@@ -99,7 +101,6 @@ export interface AppState {
     fineTuning: boolean;
     /** 允许直接拖拽布面，和关节微调互斥。 */
     pulling: boolean;
-    wind: WindState;
     held: boolean;
   } & { [H in Half]: DressedHalf<KindOf[H]> };
 
@@ -170,10 +171,9 @@ export function createInitialState(locale: Locale): AppState {
       archive: null,
       fineTuning: false,
       pulling: false,
-      wind: { ...DEFAULT_WIND },
       held: false,
-      upper: { kind: 'shirt', ...presetPose(FIRST_PRESET.upper), editing: null },
-      lower: { kind: 'pleated', ...presetPose(FIRST_PRESET.lower), editing: null },
+      upper: { kind: 'shirt', ...presetPose(FIRST_PRESET.upper), editing: null, wind: { ...CALM } },
+      lower: { kind: 'pleated', ...presetPose(FIRST_PRESET.lower), editing: null, wind: { ...DEFAULT_WIND } },
     },
     source: 'preset',
     tracking: { starting: null, frozen: false, timerSeconds: 5, countdown: null },
@@ -245,6 +245,25 @@ function writeAngles(s: AppState, angles: HandAngles): void {
 /** 画面上是哪半身的衣服；画的是手时为 null */
 export const shownHalf = (s: Readonly<AppState>): Half | null => (s.subject === 'hands' ? null : s.subject);
 
+/** 这半身的衣服穿在哪个人台上 */
+export const figureWorn = ({ garment }: Readonly<AppState>, half: Half, kind: GarmentKind = garment[half].kind): Figure =>
+  figureFor(half, figureOf(kind, garment.upperFigure));
+
+/** 换到的画面：主体，以及同时换上的衣服 */
+export interface Scene {
+  subject: Subject;
+  kind?: GarmentKind;
+}
+
+/** 这个画面里的人台；画手时为 null */
+export const sceneFigure = (s: Readonly<AppState>, { subject, kind }: Scene): Figure | null => (subject === 'hands' ? null : figureWorn(s, subject, kind));
+
+/** 换画面 */
+export function setScene(s: AppState, { subject, kind }: Scene): void {
+  if (s.subject !== subject) setSubject(s, subject);
+  if (subject !== 'hands' && kind) alterGarment(s, (garment) => Object.assign(garment[subject], { kind }));
+}
+
 /** 切换主体；摄像头只追踪手，切走时关闭 */
 export function setSubject(s: AppState, subject: Subject): void {
   s.subject = subject;
@@ -279,7 +298,7 @@ export function applyTorsoPreset(s: AppState, half: Half, id: string): void {
 export function setTorsoAngles(s: AppState, half: Half, angles: TorsoAngles): void {
   alterGarment(s, (garment) => {
     const { angles: from } = garment[half];
-    Object.assign(garment[half], { angles: approach(figureFor(half, garment.upperFigure), from, angles), presetId: null });
+    Object.assign(garment[half], { angles: approach(figureWorn(s, half), from, angles), presetId: null });
   });
 }
 

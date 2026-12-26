@@ -5,13 +5,13 @@ import { garmentPoints } from './garmentFraming';
 import { DressedForm, type GarmentMaterials } from '../garment/DressedForm';
 import { applyRecord, clothNames, readCloth, writeCloth, type ArchiveAction, type ArchiveStatus, type ClothRecord } from '../garment/clothArchive';
 import type { ClothFailure, ClothShape, DressedFrame, DressedGarment, DressOptions } from '../garment/clothProtocol';
-import { SLEEVE_LENGTH, garmentSpec, sizedGarment, type GarmentKind, type GarmentSpec } from '../garment/garments';
+import { SLEEVE_LENGTH, figureOf, garmentSpec, sizedGarment, type GarmentKind, type GarmentSpec } from '../garment/garments';
 import { standingAngles } from '../torso/presets';
 import { CALM, type WindState } from '../garment/Wind';
 import { shownHalf, type AppState, type Store } from '../state';
 import type { Seat } from '../torso/stool';
-import type { LegForm } from '../torso/dressForm';
-import { figureFor, type Figure } from '../torso/figures';
+import type { SkinnedForm } from '../torso/dressForm';
+import { figureFor, type Figure, type FormName } from '../torso/figures';
 import { createTorsoPose, torsoPoseFromAngles, type TorsoAngles } from '../torso/joints';
 import { TORSO_JOINT_COUNT, createFrames, torsoForwardKinematics, type TorsoFrames } from '../torso/skeleton';
 
@@ -68,9 +68,9 @@ export class GarmentController {
   private requested: ClothRecord | null = null;
   private restoring: { record: ClothRecord; manual: boolean } | null = null;
 
-  /** figure：一开始的人台；legs：下半身人台的网格；onFailure：报告布料错误，成功时清除 */
-  constructor(figure: Figure, legs: () => LegForm, canvas: HTMLCanvasElement, camera: PerspectiveCamera, private readonly store: Store<AppState>, onFailure: (failure: ClothFailure | null) => void) {
-    this.model = new DressedForm(figure, legs);
+  /** figure：一开始的人台；forms：取已加载的蒙皮人台网格；onFailure：报告布料错误，成功时清除 */
+  constructor(figure: Figure, forms: (name: FormName) => SkinnedForm, canvas: HTMLCanvasElement, camera: PerspectiveCamera, private readonly store: Store<AppState>, onFailure: (failure: ClothFailure | null) => void) {
+    this.model = new DressedForm(figure, forms);
     this.frames = createFrames(figure);
     this.goal = createFrames(figure);
     this.drag = new ClothDrag(canvas, camera, this.model);
@@ -139,12 +139,13 @@ export class GarmentController {
 
   /** 画面上是人台时，状态变化后调用：换人台或衣服立即穿上，版型、面料参数变了稍后重新穿上（见 update）；更新目标姿态与风 */
   sync(s: AppState): void {
-    const { upperFigure, fit, sleeve, tuning, fineTuning, wind, held } = s.garment;
+    const { fit, sleeve, tuning, fineTuning, held } = s.garment;
     const half = shownHalf(s)!;
-    const { kind, angles, presetId, seat } = s.garment[half];
+    const { kind, angles, presetId, seat, wind } = s.garment[half];
+    const upperFigure = figureOf(kind, s.garment.upperFigure);
     this.fixedSeat = presetId ? null : seat;
     this.rate = fineTuning ? EDITING_RATE : PRESET_RATE;
-    this.wind = half === 'lower' ? { ...wind } : CALM;
+    this.wind = { ...wind };
     if (held && !this.cloth.held) {
       this.model.finishFrame(this.goal.stool);
       if (this.autosave) this.saveDraft();
@@ -288,7 +289,7 @@ export class GarmentController {
       return;
     }
     if (this.pending) this.dress(outfit);
-    if (outfit.kind === 'pleated' || outfit.kind === 'skirt') this.restartAtTarget('drape');
+    if (outfit.spec.half === 'lower' && outfit.spec.style !== 'trousers') this.restartAtTarget('drape');
   }
 
   update(dt: number): void {
@@ -307,14 +308,14 @@ export class GarmentController {
 
   framingPoints(): Vector3[] {
     const { spec, pleatedLength, sleeve } = this.pending?.outfit ?? this.worn!;
-    const pose = this.model.shownLower ?? this.goal;
+    const pose = this.model.shownPose ?? this.goal;
     pose.p.forEach((point, i) => this.framed[i].copy(point));
     return garmentPoints(pose, sizedGarment(spec, pleatedLength, sleeve));
   }
 
-  /** 坐下时布料经常比姿势目标慢几帧，按画面上的关节跟进，忽略亚毫米的移动。 */
+  /** 蒙皮的人台跟着布料走，经常比姿势目标慢几帧，按画面上的关节跟进，忽略亚毫米的移动。 */
   get framingMoved(): boolean {
-    const pose = this.model.shownLower;
+    const pose = this.model.shownPose;
     return !!pose && pose.p.some((point, i) => point.distanceToSquared(this.framed[i]) > 0.0005 ** 2);
   }
 

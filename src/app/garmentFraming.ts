@@ -2,7 +2,7 @@ import { Plane, Vector3 } from 'three';
 import { scenePoint } from '../garment/DressedForm';
 import type { GarmentSpec } from '../garment/garments';
 import { limbJoints } from '../torso/bodyShape';
-import { PELVIS, SIDES, type TorsoFrames } from '../torso/skeleton';
+import { PELVIS, SIDES, torsoJoint, type TorsoFrames } from '../torso/skeleton';
 
 /**
  * 只包住当前半身人台的实体。上下装共用全身骨架，不能直接用所有关节定取景范围。
@@ -32,7 +32,33 @@ export function garmentPoints({ figure, p, q }: TorsoFrames, spec: GarmentSpec):
       corners(shape.b, new Vector3().setScalar(shape.r2), place);
     }
   }
-  if (spec.half === 'upper') {
+  if (spec.style === 'robe') {
+    // 袖兜从小臂垂下，羽根在背后伸出腰外。两者都大过人台的轮廓
+    const { sleeve: { drop }, waist: { half: [width, depth], z }, obi, hem } = spec;
+    for (const x of [-width, width]) for (const y of [obi.top, hem]) for (const back of [depth, obi.bow.width]) {
+      points.push(new Vector3(x, y, z - back), new Vector3(x, y, z + depth));
+    }
+    for (const side of SIDES) {
+      const [shoulder, elbow, wrist] = limbJoints(figure, side);
+      // 手臂越平，袖子垂得越长；手臂竖直时袖子顺着手臂，不再往下伸
+      const level = (from: number, to: number) => Math.hypot(p[to].x - p[from].x, p[to].z - p[from].z) / p[to].distanceTo(p[from]);
+      const forearm = level(elbow, wrist);
+      for (const [joint, share] of [[elbow, Math.max(forearm, level(shoulder, elbow))], [wrist, forearm]]) {
+        points.push(p[joint].clone().setY(p[joint].y - drop * share));
+      }
+    }
+  } else if (spec.style === 'openRobe') {
+    const { length, side, sleeve } = spec;
+    const [neck, chest] = [figure.rest[torsoJoint('neck')], figure.rest[torsoJoint('chest')]];
+    for (const x of [-side.hem, side.hem]) for (const z of [-side.waist / 2, side.waist / 2]) points.push(new Vector3(x, neck.y - length, chest.z + z));
+    for (const hand of SIDES) {
+      // 袖口越过手腕后软垂下来：水平方向伸出多出的一截，竖直方向垂下一个袖口的深度，四周留出敞开的宽度
+      const [shoulder, elbow, wrist] = limbJoints(figure, hand);
+      const arm = Math.abs(figure.rest[shoulder].x) + figure.rest[shoulder].distanceTo(figure.rest[elbow]) + figure.rest[elbow].distanceTo(figure.rest[wrist]);
+      const beyond = p[wrist].clone().sub(p[elbow]).normalize().setY(0).multiplyScalar(sleeve.span - arm);
+      corners(p[wrist].clone().add(beyond).setY(p[wrist].y - sleeve.opening / 2), new Vector3(sleeve.opening / 4, sleeve.opening / 2, sleeve.opening / 4), (point) => points.push(point));
+    }
+  } else if (spec.half === 'upper') {
     // 大衣下摆会低于人台，宽袖也可能超过手臂轮廓。
     const [width, depth] = spec.drape.hem;
     for (const x of [-width, width]) for (const z of [-depth, depth]) points.push(new Vector3(x, spec.hem, z));

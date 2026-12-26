@@ -1,7 +1,7 @@
 import { MathUtils } from 'three';
 import { limbName, torsoJoint } from '../src/torso/skeleton';
 import { INFLUENCES } from '../src/torso/skinning';
-import type { LegForm } from './legMesh';
+import type { SkinnedMeshData } from './human';
 
 /** 从跖骨处接到圆头。截面按 MakeHuman 静姿前掌的轮廓取样，外侧先收，内侧保留脚尖长度。
  * 每行是前后位置、距中线、半宽、底高、顶高（米）。 */
@@ -16,7 +16,7 @@ const SECTIONS = [
 const CUT_Z = 0.108;
 
 /** 在四边形网格上截取两脚各自的横截面。截面边和前掌共用顶点，随踝转动。 */
-export function roundForefeet(faces: number[][], mesh: Pick<LegForm, 'positions' | 'joints' | 'weights'>) {
+export function roundForefeet(faces: number[][], mesh: Pick<SkinnedMeshData, 'positions' | 'joints' | 'weights'>) {
   const xyz = [...mesh.positions];
   const index: number[] = [];
   const add = (x: number, y: number, z: number) => xyz.push(x, y, z) / 3 - 1;
