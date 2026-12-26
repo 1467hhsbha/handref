@@ -44,6 +44,8 @@ To regenerate the lower body after changing a preset, copy these files from Make
 
 Run `npm run fit-legs` at the repository root. It overwrites [legs.glb](../public/models/legs.glb) and [legs.json](../src/torso/legs.json). Review both outputs together and run `npm run test:cloth`.
 
+The male and female upper bodies in [figures.ts](../src/torso/figures.ts) remain hand-written ellipsoids and cones. Their sizes and positions were fitted to MakeHuman's young adult meshes. The female uses the same mix as the lower body, scaled to the same hip height. The male averages the three `*-male-young.target` files at 1.75 m.
+
 Lower-body poses draw on the [CMU Motion Capture Database](https://mocap.cs.cmu.edu/). CMU permits inclusion in commercial products and prohibits selling the motion data itself, even after format conversion. [presets.ts](../src/torso/presets.ts) records clip and frame references and adjustments for the seated and kneeling poses.
 
 The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
@@ -53,3 +55,15 @@ The data used in this project was obtained from mocap.cs.cmu.edu. The database w
 The [trouser draft](../src/garment/draftTrousers.ts) uses waist, hip, crotch, knee, and hem construction lines from [Wuyi University’s womenswear pattern design material](https://www.wyu.edu.cn/__local/8/FF/74/C701B2F537C2470ABF93ED9154E_BCE00015_49D3E1.pdf#page=20). [FreeSewing Titan 4.10.2](https://www.npmjs.com/package/@freesewing/titan/v/4.10.2) and [Charlie](https://freesewing.eu/docs/designs/charlie/options/) informed the front and back crotch measurements and panel widths around the crease.
 
 Cross-sections of Margaret Toigo’s [MakeHuman Suits 01](https://static.makehumancommunity.org/assets/assetpacks/suits01.html) double-breasted suits (CC0) informed leg proportions near 1%, 40%, and 70% of the trouser height above the hem. HandRef constructs the panels, seams, and creases on its own body geometry. The original OBJ files and textures are excluded.
+
+## Yukata patterns
+
+HandRef draws a two-piece (二部式) women’s yukata. The [upper piece](../src/garment/robe.ts) and [wrapped skirt](../src/garment/wrapSkirt.ts) convert published measurements to the mannequins’ own hip, sleeve, and torso lengths. No pattern diagram is reproduced.
+
+- [Wayo Women’s University](https://wayo.repo.nii.ac.jp/records/852) supplied the proportional formulas for panel widths, sleeve length, armhole, underarm opening, neckline, overlap, and collar width. [Aichi University of Education](https://aue.repo.nii.ac.jp/record/3357/files/kenkyukasei39114.pdf) and [Yokohama National University](https://kimono-bunka.ynu.ac.jp/nuikata_en/01/07.html) were used to check the construction.
+- [Mizuno Senkojo](https://hanten.jp/home/goods/nibushikikimono/size/), [KeiMade](https://keimade.com/two-piece-kimono-jp/), and [JP3213789U](https://patents.google.com/patent/JP3213789U/en) informed the two-piece division, skirt length, raised front waist, and shorter under layer.
+- [Kitsuke School](https://kitsuke-school.jp/basic/1547) and [Kitsuke Tokyo](https://kitsuke-tokyo.info/column/half-width-obi) informed the half-width obi and the pleats of the bow.
+- Fabric weight comes from a [535–550 g cotton bolt](https://nuitori.com/koubai-4296). Bending stiffness falls within the [KES measurements for plain-weave cotton](https://core.ac.uk/download/pdf/229215627.pdf).
+- Shear stiffness is the mean of the used cotton bedsheets in a [Sugiyama Jogakuen KES study](https://sugiyama-sotsuten.com/wp/wp-content/uploads/2022/02/56ba9945bd8a8fda00be874f833ec01e.pdf), read from its chart. Friction follows the [Aichi Center for Industry and Science Technology](https://www.aichi-inst.jp/other/up_docs/no260_04.pdf) KES value for standard cotton cloth, 0.159.
+
+The size of the pre-tied bow, the side seam curve of the skirt, and the depth of the side tucks have no published source. They are fitted to the mannequins.

@@ -1,6 +1,6 @@
 import { MathUtils } from 'three';
 import { HALVES, UPPER_FIGURES, type Half } from '../torso/figures';
-import { KINDS, PLEATED_LENGTH, DEFAULT_PLEATED_LENGTH, SHARPNESS_RANGE, SHIRT_BUTTONS, SHIRT_FITS, SLEEVE_LENGTH, STIFFNESS_RANGE } from '../garment/garments';
+import { KINDS, PLEATED_LENGTH, DEFAULT_PLEATED_LENGTH, SHARPNESS_RANGE, SHIRT_BUTTONS, SHIRT_FITS, SLEEVE_LENGTH, STIFFNESS_RANGE, womenOnly } from '../garment/garments';
 import { ANGLE_LOWER, ANGLE_UPPER, JOINT_DOFS, type DofKind } from '../hand/joints';
 import { POSE_PRESETS } from '../hand/presets';
 import { FINGERS, FINGER_CHAINS, JOINTS, jointIndex, type Finger } from '../hand/skeleton';
@@ -180,7 +180,7 @@ function garmentSection(store: S, actions: PanelActions): HTMLElement {
   );
   return section(store, 'garment', tr((m) => m.garment.title), [
     ...HALVES.map((half) => showWhen(store, kindOf(half), (s) => s.subject === half)),
-    showWhen(store, row(store, tr((m) => m.garment.figure), upperFigure), (s) => s.subject === 'upper'),
+    showWhen(store, row(store, tr((m) => m.garment.figure), upperFigure), (s) => s.subject === 'upper' && !womenOnly(s.garment.upper.kind)),
     showWhen(store, group(
       row(store, tr((m) => m.garment.fit), fit),
       row(store, tr((m) => m.garment.unbutton), unbutton),

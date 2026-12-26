@@ -3,8 +3,9 @@ import { Vector3 } from 'three';
 import { createFrames, type TorsoFrames } from '../torso/skeleton';
 import { INFLUENCES } from '../torso/skinning';
 import { ClothGpu, GpuOpenError } from './clothGpu';
-import { FABRIC_ID, readPose, type ClothFailure, type ClothRequest, type ClothResponse, type DressedFrame, type DressedGarment } from './clothProtocol';
+import { FABRIC_ID, readPose, type ClothFailure, type ClothRequest, type ClothResponse, type DressedFrame, type DressedGarment, type GarmentPart } from './clothProtocol';
 import { ClothSimulation } from './ClothSimulation';
+import type { Cut } from './cut';
 import { garmentSpec, sizedGarment, tunedFabric, type GarmentSpec } from './garments';
 import { buildGarment, type GarmentMesh } from './pattern';
 
@@ -52,8 +53,16 @@ function gather(values: ArrayLike<number>, size: number, indices: Uint32Array, .
   return out;
 }
 
+/** 每片裁片各是一个线稿分区，缝线两侧编号不同，中间就有线 */
+function panelIds({ index, vertex }: Cut, panel: Uint8Array): Float32Array {
+  const ids = new Float32Array(vertex.length);
+  const corners = index.length / panel.length;
+  index.forEach((v, corner) => { ids[v] = FABRIC_ID + panel[Math.floor(corner / corners)]; });
+  return ids;
+}
+
 /** 穿着期间不变的数据：布料曲面展开到裁片顶点，后面接上前片交叠的边、皮带 */
-function garmentOf({ sheet, collar, buttons, fasteners, belt }: GarmentMesh, { surface, body, source, lap, holes, collar: leaf }: ClothSimulation): DressedGarment {
+function garmentOf({ sheet, collar, buttons, fasteners, belt, panel, sash, seamLines }: GarmentMesh, { surface, body, source, lap, holes, collar: leaf }: ClothSimulation): DressedGarment {
   const { cut, skin } = surface;
   const { index, uv, vertex } = cut;
   const trim = lap ?? holes;
@@ -61,14 +70,18 @@ function garmentOf({ sheet, collar, buttons, fasteners, belt }: GarmentMesh, { s
   const cloth = [...(holes?.index ?? index), ...(lap?.index ?? []).map((v) => v + vertex.length)];
   if (facing) for (const v of facing.index) cloth.push(source.length + v);
   const beltStart = source.length + (facing ? facing.positions.length / 3 : 0);
+  // 细分把每个三角形原位分成同样多个，布腰带的几片排在衣身之后，按比例就是它开始的地方
+  const sashStart = sash === undefined ? cloth.length : panel.indexOf(sash) * (index.length / panel.length);
+  const fabric: GarmentPart[] = [{ material: 'cloth', start: 0, count: sashStart }];
+  if (sash !== undefined) fabric.push({ material: 'sash', start: sashStart, count: cloth.length - sashStart });
   return {
     crevice: body.crevice,
     index: Uint32Array.from([...cloth, ...(belt?.index ?? []).map((v) => v + beltStart)]),
-    parts: [{ material: 'cloth', start: 0, count: cloth.length }, ...(belt?.parts ?? []).map((part) => ({ ...part, start: part.start + cloth.length }))],
+    parts: [...fabric, ...(belt?.parts ?? []).map((part) => ({ ...part, start: part.start + cloth.length }))],
     uv: Float32Array.from([...uv, ...(trim?.uv ?? []), ...(facing?.uv ?? []), ...(belt?.uv ?? [])]),
     joints: Uint16Array.from(gather(skin.joints, INFLUENCES, source, facing?.joints, belt?.joints)),
     weights: gather(skin.weights, INFLUENCES, source, facing?.weights, belt?.weights),
-    lineIds: lap ? lap.raised.map((lift) => FABRIC_ID + lift) : surface.foldIds(FABRIC_ID + 1),
+    lineIds: lap ? lap.raised.map((lift) => FABRIC_ID + lift) : seamLines ? panelIds(cut, panel) : surface.foldIds(FABRIC_ID + 1),
     sheet,
     trims: { collar: facing ? null : collar, buttons, anchors: Uint32Array.from(fasteners, (f) => vertex.indexOf(f.button)) },
   };

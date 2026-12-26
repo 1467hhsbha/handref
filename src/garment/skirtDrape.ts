@@ -24,7 +24,7 @@ interface PleatProfile {
   hem: { out: number; drop: number };
 }
 
-interface Ring {
+export interface Ring {
   readonly length: number;
   at(share: number, out: Vector3): Vector3;
   outward(share: number, out: Vector3): Vector3;
@@ -174,12 +174,17 @@ export class SkirtDrape {
     return this.ring.length;
   }
 
-  point(vertex: number, share: number, { out, drop }: { out: number; drop: number }, lift: number): Vector3 {
+  /** 绕腰走到 share、沿母线往外 out 往下 drop、离里层 lift 处的位置 */
+  locate(share: number, { out, drop }: { out: number; drop: number }, lift: number): Vector3 {
     const { waist, radial } = ruling(this.ring, share);
-    this.points[vertex] = { waist, radial, share, out, drop, lift };
-    const p = waist.clone().addScaledVector(radial, out + lift);
+    const p = waist.addScaledVector(radial, out + lift);
     p.y -= drop;
     return p;
+  }
+
+  point(vertex: number, share: number, { out, drop }: { out: number; drop: number }, lift: number): Vector3 {
+    this.points[vertex] = { ...ruling(this.ring, share), share, out, drop, lift };
+    return this.locate(share, { out, drop }, lift);
   }
 
   /** 把当前裙摆绕腰缝向外、向上掀。沿每条母线取当前力臂，垂下的部分向外，

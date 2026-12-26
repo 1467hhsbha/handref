@@ -9,8 +9,9 @@ import { sew, triangulate, type PanelMesh, type Sewn } from './panelMesh';
 import { SKIRT_STRETCH, SkirtDrape } from './skirtDrape';
 import type { Hang } from './pattern';
 import { draftWaistband, waistChart } from './waist';
+import { addWrap, wrapOpening } from './wrapSkirt';
 
-/** 裙腰在人的左侧开口 */
+/** 裙腰在人的左侧开口（弧度，绕腰）；裹裙另开在外层的前端，见 wrapOpening */
 export const OPENING = Math.PI / 2;
 
 /**
@@ -20,11 +21,11 @@ export const OPENING = Math.PI / 2;
  */
 export function buildSkirt(spec: Exclude<BottomSpec, { style: 'trousers' }>, body: BodyShape): Sewn & { hang: Hang; skirt: SkirtDrape } {
   const chart = waistChart(spec.waist, body);
-  const { panel, ...band } = draftWaistband(spec.waist, chart, [-Math.PI, Math.PI].map((angle) => ({ node: 'B', angle })), { opening: OPENING, topstitch: true });
+  const { panel, ...band } = draftWaistband(spec.waist, chart, [-Math.PI, Math.PI].map((angle) => ({ node: 'B', angle })), { opening: spec.style === 'wrap' ? wrapOpening(spec) : OPENING, topstitch: spec.style !== 'wrap' });
   const sewn = sew({ ...band, panels: [panel] }, spec.cell);
   const ring = new WaistRing(sewn.curves.get('waist-0')!.map((v) => sewn.points[v]));
-  const skirt = spec.style === 'pleated'
-    ? addPleats(spec, ring, sewn, body.pose.figure.rest[torsoJoint(limbName('knee', 'right'))].y)
+  const skirt = spec.style === 'wrap' ? addWrap(spec, ring, sewn, body)
+    : spec.style === 'pleated' ? addPleats(spec, ring, sewn, body.pose.figure.rest[torsoJoint(limbName('knee', 'right'))].y)
     : addFlare(spec, ring, sewn);
   return { ...sewn, hang: hanging(sewn, ring), skirt };
 }

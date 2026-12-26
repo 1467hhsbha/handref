@@ -16,7 +16,7 @@ async function worker(requestAdapter?: () => Promise<unknown>) {
   vi.stubGlobal('self', scope);
   vi.stubGlobal('navigator', { gpu: requestAdapter && { requestAdapter } });
   await import('../src/garment/cloth.worker');
-  return async (id: number, kind: 'shirt' | 'pleated' = 'shirt') => {
+  return async (id: number, kind: 'shirt' | 'pleated' | 'yukata' = 'shirt') => {
     receive.mockClear();
     scope.onmessage!({ data: { type: 'dress', id, kind, upperFigure: 'female', fit: 'regular', sleeve: 2, pleatedLength: null, tuning: defaultTuning(kind), unbuttoned: 0 } });
     await vi.waitFor(() => expect(receive).toHaveBeenCalledTimes(1), { timeout: 15000 });
@@ -80,4 +80,15 @@ it('标准模式均无适配器时，兼容模式能求解衬衫与百褶裙，�
     expect(result.frame.positions.every(Number.isFinite)).toBe(true);
   }
   expect(requestAdapter.mock.calls).toEqual([[{ powerPreference: 'high-performance' }], [], [{ featureLevel: 'compatibility' }]]);
+});
+
+it('浴衣的布腰带单独成段，从整三角形处开始：起点不是整数时显卡会拒绝画这一段', async () => {
+  const { instance } = await import('./webgpu');
+  const dress = await worker(() => instance.requestAdapter());
+  const result = await dress(1, 'yukata');
+  if (result.type !== 'dressed') throw new Error(JSON.stringify(result));
+  const { parts, index } = result.garment;
+  expect(parts.map(({ material }) => material)).toEqual(['cloth', 'sash']);
+  for (const { start, count } of parts) expect([start % 3, count % 3]).toEqual([0, 0]);
+  expect(parts[1].start + parts[1].count).toBe(index.length);
 });

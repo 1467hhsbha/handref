@@ -653,6 +653,11 @@ button {
   font-weight: 500;
 }
 
+/* 四个以上选项平分时长的名称放不下，按文字长短分配宽度 */
+.segmented:has(> :nth-child(4)) button {
+  flex-basis: auto;
+}
+
 .segmented button:hover {
   color: var(--text);
   background: var(--surface-hover);

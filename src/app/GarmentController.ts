@@ -5,7 +5,7 @@ import { garmentPoints } from './garmentFraming';
 import { DressedForm, type GarmentMaterials } from '../garment/DressedForm';
 import { applyRecord, clothNames, readCloth, writeCloth, type ArchiveAction, type ArchiveStatus, type ClothRecord } from '../garment/clothArchive';
 import type { ClothFailure, ClothShape, DressedFrame, DressedGarment, DressOptions } from '../garment/clothProtocol';
-import { SLEEVE_LENGTH, garmentSpec, sizedGarment, type GarmentKind, type GarmentSpec } from '../garment/garments';
+import { SLEEVE_LENGTH, figureOf, garmentSpec, sizedGarment, type GarmentKind, type GarmentSpec } from '../garment/garments';
 import { standingAngles } from '../torso/presets';
 import { CALM, type WindState } from '../garment/Wind';
 import { shownHalf, type AppState, type Store } from '../state';
@@ -139,9 +139,10 @@ export class GarmentController {
 
   /** 画面上是人台时，状态变化后调用：换人台或衣服立即穿上，版型、面料参数变了稍后重新穿上（见 update）；更新目标姿态与风 */
   sync(s: AppState): void {
-    const { upperFigure, fit, sleeve, tuning, fineTuning, wind, held } = s.garment;
+    const { fit, sleeve, tuning, fineTuning, wind, held } = s.garment;
     const half = shownHalf(s)!;
     const { kind, angles, presetId, seat } = s.garment[half];
+    const upperFigure = figureOf(kind, s.garment.upperFigure);
     this.fixedSeat = presetId ? null : seat;
     this.rate = fineTuning ? EDITING_RATE : PRESET_RATE;
     this.wind = half === 'lower' ? { ...wind } : CALM;
@@ -288,7 +289,7 @@ export class GarmentController {
       return;
     }
     if (this.pending) this.dress(outfit);
-    if (outfit.kind === 'pleated' || outfit.kind === 'skirt') this.restartAtTarget('drape');
+    if (outfit.spec.half === 'lower' && outfit.spec.style !== 'trousers') this.restartAtTarget('drape');
   }
 
   update(dt: number): void {

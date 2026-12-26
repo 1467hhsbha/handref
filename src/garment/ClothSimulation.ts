@@ -19,7 +19,7 @@ import { Buttonholes } from './Buttonholes';
 import { ClothSurface } from './ClothSurface';
 import { FrontLap } from './FrontLap';
 import type { Fabric } from './garments';
-import { patternFrames, type GarmentMesh } from './pattern';
+import type { GarmentMesh } from './pattern';
 import { RestDetector } from './RestDetector';
 import { CALM, Wind, type WindState } from './Wind';
 
@@ -81,7 +81,7 @@ export class ClothSimulation {
   ) {
     // 肘窝里的缝正好夹得下上臂、前臂两层袖子：各自离开缝壁 thickness，彼此相距 selfDistance。
     // 人台从版型姿态开始（衣服就是在这个姿态下做的）：第一帧的移动也按连续碰撞扫过去
-    const pattern = patternFrames(garment.figure);
+    const pattern = garment.bind;
     this.collar = garment.fasteners.length && garment.collar
       ? new CollarFit(garment.collar, garment.standTop, garment.positions, garment.cell) : null;
     const mesh = this.collar ? this.collar.sew(garment, new BodyShape(garment.figure).setPose(pattern)) : garment;
@@ -104,7 +104,10 @@ export class ClothSimulation {
     this.solver = new ClothSolver(gpu, { ...mesh, collarStart: garment.positions.length / 3, pinned, fabric, open, grounded: mesh.figure.grounded, backstop: this.guards.depth });
     this.wind = new Wind(fabric.density, mesh.positions.length);
     this.next = createFrames(mesh.figure);
-    this.body = new BodyShape(mesh.figure, this.solver.selfDistance / 2 + fabric.thickness).setPose(pattern);
+    const { selfDistance } = this.solver;
+    // 每层布在地上对折成两层；上下两面各离人台、地面 thickness
+    const underfoot = 2 * fabric.thickness + (2 * (mesh.layers ?? 1) - 1) * selfDistance;
+    this.body = new BodyShape(mesh.figure, selfDistance / 2 + fabric.thickness, underfoot).setPose(pattern);
     this.skin = new LinearBlendSkin(pattern, mesh.joints, mesh.weights).setPose(pattern);
     this.bodice = this.solver.positions.subarray(0, garment.positions.length);
     this.surface = new ClothSurface(garment, fabric.thickness);
@@ -209,14 +212,14 @@ export class ClothSimulation {
 
   /** 从正在穿的布形提起再放手，清除旧风速和拖动，保留每个点在身体周围的位置。 */
   async redrape(gravity: Vector3): Promise<void> {
-    const { mesh: { skirt, pinned, figure }, solver, pose } = this;
+    const { mesh: { skirt, pinned, bind }, solver, pose } = this;
     this.resetPose(pose);
     this.pull(pose);
     const { velocity } = solver;
     velocity.fill(0);
     if (skirt) {
       // 坐姿也从当前布形提起，臀下布料能否滑出由接触和摩擦决定。
-      const duration = skirt.lift(patternFrames(figure), pose, this.positions, pinned, velocity, GRIP_SPEED);
+      const duration = skirt.lift(bind, pose, this.positions, pinned, velocity, GRIP_SPEED);
       await solver.lift(this.body, duration, new Vector3());
     } else {
       // 袖管和裤管套在四肢上，沿重力反向提起，预解到自由抛升的最高点。
@@ -233,7 +236,7 @@ export class ClothSimulation {
     if (!mesh.skirt) throw new Error('只有裙装能从腰头直接铺开');
     this.resetPose(frames);
     solver.positions.set(mesh.positions);
-    mesh.skirt.place(patternFrames(mesh.figure), this.body, solver.positions, mesh.pinned, mesh.cell);
+    mesh.skirt.place(mesh.bind, this.body, solver.positions, mesh.pinned, mesh.cell);
     // 重铺瞬间人台已在目标位置，清掉切姿势产生的骨骼位移。
     this.pull(frames);
     await solver.relax(this.body, SKIRT_STRETCH);
@@ -290,8 +293,8 @@ export class ClothSimulation {
     if (travel > BODY_REST || Math.abs(frames.stool - body.pose.stool) > BODY_REST || driven || this.driven) this.rest.wake();
     this.driven = driven;
     if (this.rest.asleep) return false;
-    const duration = stepDuration(dt);
-    const limit = next.figure.grounded ? Math.min(BODY_SPEED * duration, this.solver.contactTravel(duration)) : BODY_SPEED * duration;
+    const duration = stepDuration(dt), speed = this.mesh.moveSpeed ?? BODY_SPEED;
+    const limit = next.figure.grounded ? Math.min(speed * duration, this.solver.contactTravel(duration)) : speed * duration;
     interpolateFrames(body.pose, frames, Math.min(limit / travel, 1), next);
     // 脚离开凳面投影时，可用高度会突增。限制凳面与骨盆相互靠近的速度，下降时先给腿让路。
     next.stool = Math.max(0, Math.min(next.stool, body.pose.stool + limit + next.p[PELVIS].y - body.pose.p[PELVIS].y));

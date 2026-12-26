@@ -1,7 +1,7 @@
 import type { AppState } from '../state';
 import { presetSeat } from '../torso/presets';
 import type { ClothShape, DressOptions } from './clothProtocol';
-import type { GarmentKind } from './garments';
+import { womenOnly, type GarmentKind } from './garments';
 import type { WindState } from './Wind';
 
 /** 同款一份自动记录，手动存档按名称区分。两者都只保存求解顶点，不保存显示网格和速度。 */
@@ -22,7 +22,7 @@ export function applyRecord(s: AppState, record: ClothRecord): void {
   const { options, angles, presetId, seat, wind } = record;
   if (subject === 'hands') return;
   if (subject === 'upper') {
-    g.upperFigure = options.upperFigure;
+    if (!womenOnly(options.kind)) g.upperFigure = options.upperFigure;
     if (options.kind === 'shirt') {
       g.fit = options.fit;
       g.sleeve = options.sleeve;
@@ -38,10 +38,10 @@ export function applyRecord(s: AppState, record: ClothRecord): void {
   g.pulling = false;
 }
 
-const TABLE = 'folds';
+export const TABLE = 'folds';
 let connection: Promise<IDBDatabase> | undefined;
 
-function open(): Promise<IDBDatabase> {
+export function openArchive(): Promise<IDBDatabase> {
   return connection ??= new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open('handref', 1);
     request.onupgradeneeded = () => request.result.createObjectStore(TABLE);
@@ -65,7 +65,7 @@ function recordKey(kind: GarmentKind, name?: string): string[] {
 
 /** 列表只读取键名，无需把所有布形都加载进内存。 */
 export async function clothNames(kind: GarmentKind): Promise<string[]> {
-  const db = await open();
+  const db = await openArchive();
   return new Promise((resolve, reject) => {
     const keys = db.transaction(TABLE).objectStore(TABLE).getAllKeys();
     keys.onsuccess = () => resolve(keys.result.flatMap((key) =>
@@ -75,7 +75,7 @@ export async function clothNames(kind: GarmentKind): Promise<string[]> {
 }
 
 export async function readCloth(kind: GarmentKind, name?: string): Promise<ClothRecord | undefined> {
-  const db = await open();
+  const db = await openArchive();
   return new Promise((resolve, reject) => {
     const request = db.transaction(TABLE).objectStore(TABLE).get(recordKey(kind, name));
     request.onsuccess = () => resolve(request.result);
@@ -83,26 +83,9 @@ export async function readCloth(kind: GarmentKind, name?: string): Promise<Cloth
   });
 }
 
-/** 就地改写全部记录，change 返回是否有改动，没有改动的不写回 */
-export async function rewriteCloths(change: (record: ClothRecord) => boolean): Promise<void> {
-  const db = await open();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(TABLE, 'readwrite');
-    const cursors = tx.objectStore(TABLE).openCursor();
-    cursors.onsuccess = () => {
-      const cursor = cursors.result;
-      if (!cursor) return;
-      if (change(cursor.value)) cursor.update(cursor.value);
-      cursor.continue();
-    };
-    tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error);
-  });
-}
-
 /** 保存时同时更新自动记录，重铺仅清除自动记录。事务提交后才能提示保存成功。 */
 export async function writeCloth(kind: GarmentKind, record: ClothRecord | null, name?: string): Promise<void> {
-  const db = await open();
+  const db = await openArchive();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(TABLE, 'readwrite');
     const table = tx.objectStore(TABLE);

@@ -87,7 +87,7 @@ export const zh = {
   /** 衣褶：衣服（garment/garments.ts）与上半身的姿势（torso/presets.ts、torso/joints.ts）；左右指人自己的左右 */
   garment: {
     title: '衣服',
-    kinds: { shirt: '衬衫', coat: '大衣', down: '羽绒服', pleated: '百褶裙', skirt: '长裙', trousers: '西裤' },
+    kinds: { shirt: '衬衫', coat: '大衣', down: '羽绒服', yukata: '浴衣', pleated: '百褶裙', skirt: '长裙', trousers: '西裤', yukataSkirt: '浴衣' },
     figure: '款式',
     figures: { male: '男款', female: '女款' },
     fit: '版型',

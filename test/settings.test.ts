@@ -119,7 +119,7 @@ describe('本地配置', () => {
     expect(state.source).toBe('preset');
   });
 
-  it('打开网页时把旧设置的短袖换成袖长，其余原样保留，再跑一遍不变', async () => {
+  it('打开网页时把旧设置的短袖换成袖长、补上新衣服的面料参数，其余原样保留，再跑一遍不变', async () => {
     const store = new Store(createInitialState('zh'));
     store.update((s) => {
       setSubject(s, 'upper');
@@ -129,6 +129,8 @@ describe('本地配置', () => {
     });
     const old = JSON.parse(observeSettings(store, { framing })());
     old.garment.sleeve = 'short';
+    delete old.garment.tuning.yukata;
+    delete old.garment.tuning.yukataSkirt;
     let saved = JSON.stringify(old);
     vi.stubGlobal('localStorage', { getItem: () => saved, setItem: (_: string, data: string) => (saved = data) });
     try {

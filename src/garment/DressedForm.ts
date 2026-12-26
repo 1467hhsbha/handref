@@ -395,9 +395,9 @@ function collarGeometry(trim: SkinnedTrim): BufferGeometry {
 
 /** 纽扣：半径、厚度，浮在布料外的距离（米） */
 const BUTTON_LIFT = 0.0015;
-/** 衣服都是米白：最能看清褶子的明暗。纽扣深一些（贝壳扣的灰褐），看得出扣子；皮带是棕色皮革配深色牛角扣 */
+/** 衣服都是米白：最能看清褶子的明暗。纽扣深一些（贝壳扣的灰褐），看得出扣子；皮带是棕色皮革配深色牛角扣；布腰带用灰蓝，与衣身分得开 */
 const CLOTH_COLOR = '#d9d4ca';
-const PART_COLORS: Record<GarmentPart['material'], string> = { cloth: CLOTH_COLOR, leather: '#8a7058', horn: '#4b3f36' };
+const PART_COLORS: Record<GarmentPart['material'], string> = { cloth: CLOTH_COLOR, sash: '#8b95a3', leather: '#8a7058', horn: '#4b3f36' };
 const BUTTON_COLOR = '#c3bcb1';
 
 function buttonGeometry(): BufferGeometry {
@@ -441,10 +441,10 @@ function surfaceGeometry(index: Uint32Array, parts: GarmentPart[], uv: Float32Ar
   const size = (uv.length / 2) * 3;
   for (const name of ['position', 'normal']) geometry.setAttribute(name, new BufferAttribute(new Float32Array(size), 3));
   setSkin(geometry, skin);
-  // 布用衣服的材质，皮带用皮革的（applyMaterials 中的顺序）
+  // 布和布腰带用衣服的材质，皮带用皮革的（applyMaterials 中的顺序）
   const colors = new BufferAttribute(new Float32Array(size), 3), ids = new BufferAttribute(new Float32Array(uv.length / 2), 1);
   parts.forEach(({ material, start, count }, id) => {
-    geometry.addGroup(start, count, material === 'cloth' ? 0 : 1);
+    geometry.addGroup(start, count, material === 'cloth' || material === 'sash' ? 0 : 1);
     const { r, g, b } = new Color(PART_COLORS[material]);
     for (const v of index.subarray(start, start + count)) {
       colors.setXYZ(v, r, g, b);

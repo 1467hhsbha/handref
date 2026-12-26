@@ -9,9 +9,9 @@ import type { Quilting } from './cut';
  * 长度单位米，高度按人体空间（skeleton.ts，站立时离地的高度）。
  */
 
-export const TOP_KINDS = ['shirt', 'coat', 'down'] as const;
+export const TOP_KINDS = ['shirt', 'coat', 'down', 'yukata'] as const;
 export type TopKind = (typeof TOP_KINDS)[number];
-export const BOTTOM_KINDS = ['pleated', 'skirt', 'trousers'] as const;
+export const BOTTOM_KINDS = ['pleated', 'skirt', 'trousers', 'yukataSkirt'] as const;
 export type BottomKind = (typeof BOTTOM_KINDS)[number];
 /** 上半身、下半身的人台各能穿哪些 */
 export interface KindOf {
@@ -21,6 +21,10 @@ export interface KindOf {
 export const KINDS: { [H in Half]: readonly KindOf[H][] } = { upper: TOP_KINDS, lower: BOTTOM_KINDS };
 export type GarmentKind = KindOf[Half];
 export const GARMENT_KINDS: readonly GarmentKind[] = [...TOP_KINDS, ...BOTTOM_KINDS];
+/** 只有女式裁法的衣服。女式和服的身八つ口、おはしょり、衣紋和腰带的高度都是男式没有的，不能套在男款人台上 */
+export const womenOnly = (kind: GarmentKind): boolean => kind === 'yukata';
+/** 选了哪一款人台时，这件衣服实际穿在哪一款上 */
+export const figureOf = (kind: GarmentKind, chosen: UpperFigure): UpperFigure => (womenOnly(kind) ? 'female' : chosen);
 
 /** 翻领在前中线两侧留出的半角（弧度），衬衫领座上沿与领面共用同一对端点。 */
 export const COLLAR_OPENING = 0.12;
@@ -107,6 +111,7 @@ export interface SleeveSpec {
 export interface TopSpec extends CommonSpec {
   figure: UpperFigure;
   half: 'upper';
+  style: 'tailored';
   /** 衣身与人台躯干之间的放松量（米）：衣身的外形是躯干、肩的表面向外偏移这么多（与直筒合并，见 drape） */
   ease: number;
   /** 衣身：从胸到下摆的筒形（不随腰收进去，衣服从胸、臀直着垂下来），上端（腋下）与下摆处的半宽、半厚（成衣尺寸） */
@@ -124,7 +129,7 @@ export interface TopSpec extends CommonSpec {
    * 袖片的袖山由袖窿的形状决定（draft.ts）
    */
   armhole: { depth: number; shoulder: number; width: number };
-  /** 前片上沿（肩缝）的前后位置（人体空间的 z）：衬衫的育克从后背翻过肩顶，前肩缝在肩顶之前；没有育克时肩缝在肩顶 */
+  /** 前片上沿（肩缝）在肩关节前面多远（米）：衬衫的育克从后背翻过肩顶，前肩缝在肩顶之前；没有育克时肩缝在肩顶 */
   shoulder: number;
   /** 育克缝（后片上沿）在躯干坐标图上的高度参数（charts.ts）；没有育克为 null */
   yoke: number | null;
@@ -147,6 +152,43 @@ export interface TopSpec extends CommonSpec {
   collar: { neckline: number; stand: number; fall: { width: number; point: number } | null };
   /** 前中线上的纽扣个数（门襟扣上）；没有为 0 */
   buttons: number;
+}
+
+/**
+ * 二部式浴衣的上衣（robe.ts）：直线裁剪，没有省道、袖窿弧线和袖山。括号里是和裁的部位名。
+ * 尺寸由女式人台的身長、腰囲、裄按和裁的割り出し法推算，来源见 docs/assets.md。
+ */
+export interface RobeSpec extends CommonSpec {
+  figure: UpperFigure;
+  half: 'upper';
+  style: 'robe';
+  /** 打版时双臂侧抬的角度（度）：袖子是平的口袋，手臂抬平才能不打褶地挂在上面 */
+  arms: number;
+  body: {
+    /** 肩幅、後幅、前幅：背缝到袖付、背缝到脇、脇到衽付 */
+    shoulder: number;
+    back: number;
+    front: number;
+    /** 衽：全长浴衣在衿下上端的宽度（合褄幅）与那里离肩山的距离，剣先离肩山的距离（衽下がり） */
+    gore: { width: number; depth: number; tip: number };
+    /** 衿肩明き的半宽，与它落在肩山后面多远（繰越） */
+    neck: number;
+    setBack: number;
+    /** 身八つ口：袖付以下、脇缝以上不缝的一段 */
+    gap: number;
+  };
+  /** 袖幅、袖丈、袖付、袖口、袖の丸み的半径 */
+  sleeve: { width: number; drop: number; attach: number; opening: number; round: number };
+  /** 衿幅（成衣，两层布夹衿芯） */
+  collar: number;
+  /** 腰上补正过的圆筒：帯系在它上面。高度、左右半宽、前后半深、前后位置（人体空间的 z），每边脇上收进帯里的布 */
+  waist: { height: number; half: [number, number]; z: number; tuck: number };
+  /** 从肩山到腰紐的裁片长度：背缝、脇、前端 */
+  fall: { back: number; side: number; front: number };
+  /** 下摆（おはしょり的下沿）的高度 */
+  hem: number;
+  /** 作り帯：上下沿的高度，文庫的羽根伸开的长度与每片羽根的宽度 */
+  obi: { top: number; bottom: number; bow: { span: number; width: number } };
 }
 
 /** 裤腰、裙腰：上沿的高度（人体空间，站立时离地）、宽度与松量（米）。衬了衬布，扣在腰上不动 */
@@ -206,8 +248,30 @@ export interface TrousersSpec extends CommonSpec {
   crease: number;
 }
 
-export type BottomSpec = PleatedSpec | FlaredSpec | TrousersSpec;
-export type GarmentSpec = TopSpec | BottomSpec;
+/**
+ * 二部式浴衣的下衣（wrapSkirt.ts）：後身頃、前身頃、衽左右各一，绕腰一圈半，左片在外。
+ * 前后身头的脇缝在腰臀之间收成弧线，其余的余量抽细褶缝进腰头。
+ */
+export interface WrapSpec extends CommonSpec {
+  half: 'lower';
+  style: 'wrap';
+  waist: WaistSpec;
+  length: number;
+  /** 後幅、前幅、衽幅 */
+  back: number;
+  front: number;
+  gore: number;
+  /** 脇缝在腰上每边收掉的量，与收到这里为止的高度（米） */
+  shaping: { take: number; depth: number };
+  /** 裹好后臀部一圈有多大（米）：臀围加松量 */
+  girth: number;
+  /** 腰线从脇缝斜着裁到前端的量：褄先提起，裾すぼまり。外层（上前）、里层（下前） */
+  rise: { outer: number; inner: number };
+}
+
+export type UpperSpec = TopSpec | RobeSpec;
+export type BottomSpec = PleatedSpec | FlaredSpec | TrousersSpec | WrapSpec;
+export type GarmentSpec = UpperSpec | BottomSpec;
 
 /**
  * 面板上可调的面料参数（每件衣服各一份）：
@@ -231,6 +295,15 @@ export function tunedFabric({ fabric }: GarmentSpec, { stiffness, sharpness }: F
   return { ...fabric, rigidity: fabric.rigidity * stiffness, sharpness };
 }
 
+/**
+ * 浴衣的コーマ地：平织棉布。一反 13 m × 37.5 cm 重约 535 g（綿紅梅），合 0.11 kg/m²。
+ * 没有找到浴衣地的 KES 实测，抗弯与经纬刚度沿用同为纯棉平织的府绸：7.5e-6 N·m 合 0.077 gf·cm²/cm，
+ * 在 20–40 支棉平布实测的 0.018–0.119 之间。洗过水、不上浆，折痕比府绸圆一些。
+ * 剪切取洗用过的纯棉床单实测的平均 0.85 gf/(cm·°)，合 48 N/m。再硬，举手时肩上的布斜着挤不开，皱得比网格还细。
+ * 摩擦取棉平布对光滑表面实测的 0.15（人台不是皮肤）。袖子宽大，再涩就会被手臂带着拧过去，自己坠不回来。
+ */
+const yukataCloth: Fabric = { density: 0.11, stretch: { weft: 1600, warp: 2400, shear: 48 }, rigidity: 7.5e-6, sharpness: 0.4, thickness: 0.0035, friction: 0.15, damping: 3 };
+
 /** 面料：同一种衣服不论版型都相同 */
 const FABRICS: Record<GarmentKind, Fabric> = {
   // 薄而挺的府绸：褶子是少数几道利落的折痕，之间是平整的面
@@ -245,7 +318,13 @@ const FABRICS: Record<GarmentKind, Fabric> = {
   skirt: { density: 0.2, stretch: 1e-7, rigidity: 8e-6, sharpness: 0.15, thickness: 0.003, friction: 0.35, damping: 2 },
   // 精纺毛料：沿裤长吸收屈髋时的细褶，横向保留裤管的围度。
   trousers: { density: 0.28, stretch: 1e-7, warpCompression: 12.5, rigidity: 1e-5, sharpness: 0.45, thickness: 0.0025, friction: 0.25, damping: 3 },
+  yukata: yukataCloth,
+  // 蹲、跪时大腿把竖向的布挤到腰头下，细皱比网格还密，与西裤一样由经向受压吸收
+  yukataSkirt: { ...yukataCloth, stretch: 1e-7, warpCompression: 12.5 },
 };
+
+/** 棉布没有绒光，比府绸更哑 */
+const cottonFinish: FabricFinish = { roughness: 0.78, sheen: 0.15, sheenRoughness: 0.5, specularIntensity: 0.25, clearcoat: 0, clearcoatRoughness: 0 };
 
 /** 面料表面的质感 */
 export const FINISHES: Record<GarmentKind, FabricFinish> = {
@@ -259,6 +338,8 @@ export const FINISHES: Record<GarmentKind, FabricFinish> = {
   // 垂坠的薄料：有一层柔和的光
   skirt: { roughness: 0.6, sheen: 0.5, sheenRoughness: 0.4, specularIntensity: 0.35, clearcoat: 0, clearcoatRoughness: 0 },
   trousers: { roughness: 0.82, sheen: 0.5, sheenRoughness: 0.6, specularIntensity: 0.18, clearcoat: 0, clearcoatRoughness: 0 },
+  yukata: cottonFinish,
+  yukataSkirt: cottonFinish,
 };
 
 /** 皮带的质感：皮革与牛角扣，上过蜡，有一层柔和的光 */
@@ -284,19 +365,20 @@ const maleShoulder = { slope: 0.34, scoop: 0.018 };
 const femaleShoulder = { slope: 0.45, scoop: 0.027 };
 
 // 衬衫：合身，下摆不塞进裤子
-const maleSleeve: SleeveSpec = { bicep: 0.066, end: 0.04, reach: { arm: 2, beyond: 0.01 }, band: 0.06, ...sleeveEase.regular, cap: null };
-const femaleSleeve: SleeveSpec = { ...maleSleeve, bicep: 0.058, end: 0.035, band: 0.055 };
+const maleSleeve: SleeveSpec = { bicep: 0.074, end: 0.04, reach: { arm: 2, beyond: 0.01 }, band: 0.06, ...sleeveEase.regular, slack: 0.038, cap: null };
+const femaleSleeve: SleeveSpec = { ...maleSleeve, bicep: 0.061, end: 0.035, band: 0.055, slack: 0.035 };
 const maleShirt: TopSpec = {
   figure: 'male',
   half: 'upper',
+  style: 'tailored',
   ease: 0.016,
   drape: { top: [0.196, 0.136], hem: [0.2, 0.138] },
-  block: { front: 0.265, back: 0.275, hem: 0.277, suppression: 0.005, dart: 0, ...maleShoulder },
+  block: { front: 0.2725, back: 0.2825, hem: 0.277, suppression: 0.005, dart: 0, ...maleShoulder },
   belt: null,
   hem: 0.78,
   hemRise: 0.07,
-  armhole: { depth: 1.27, shoulder: 0.215, width: 0.07 },
-  shoulder: 0.0,
+  armhole: { depth: 1.256, shoulder: 0.215, width: 0.07 },
+  shoulder: 0.03,
   yoke: 1.39,
   closing: { style: 'placket', width: 0.034 },
   topstitch: true,
@@ -312,14 +394,15 @@ const coatSleeve: SleeveSpec = { bicep: 0.082, end: 0.055, reach: { arm: 2, beyo
 const maleCoat: TopSpec = {
   figure: 'male',
   half: 'upper',
+  style: 'tailored',
   ease: 0.03,
   drape: { top: [0.205, 0.15], hem: [0.235, 0.16] },
   spread: { chest: 0.06, hem: 0.005 },
-  belt: { height: 1.07, girth: 0.82, width: 0.042, loops: COAT_LOOPS },
+  belt: { height: 1.07, girth: 0.86, width: 0.042, loops: COAT_LOOPS },
   hem: 0.66,
   hemRise: 0,
   armhole: { depth: 1.24, shoulder: 0.23, width: 0.08 },
-  shoulder: -0.025,
+  shoulder: 0.005,
   yoke: null,
   closing: { style: 'lap', width: 0.07 },
   topstitch: false,
@@ -335,6 +418,7 @@ const downSleeve: SleeveSpec = { bicep: 0.098, end: 0.048, reach: { arm: 2, beyo
 const maleDown: TopSpec = {
   figure: 'male',
   half: 'upper',
+  style: 'tailored',
   ease: 0.042,
   drape: { top: [0.215, 0.16], hem: [0.21, 0.155] },
   spread: { chest: 0, hem: 0 },
@@ -342,7 +426,7 @@ const maleDown: TopSpec = {
   hem: 0.84,
   hemRise: 0,
   armhole: { depth: 1.23, shoulder: 0.235, width: 0.085 },
-  shoulder: -0.012,
+  shoulder: 0.018,
   yoke: 1.4,
   // 拉链门襟（挡风片）
   closing: { style: 'zip', width: 0.05 },
@@ -359,13 +443,13 @@ const maleDown: TopSpec = {
 // 女装：同样的款式，肩窄、袖子更细，胸线以下顺着腰臀垂落
 const femaleShirt: TopSpec = {
   ...maleShirt,
-  block: { front: 0.229, back: 0.225, hem: 0.247, suppression: 0.006, dart: 0.04, ...femaleShoulder },
+  block: { front: 0.242, back: 0.238, hem: 0.256, suppression: 0.006, dart: 0.04, ...femaleShoulder },
   figure: 'female',
   ease: 0.014,
   drape: { top: [0.177, 0.103], hem: [0.179, 0.112] },
   hem: 0.873,
   hemRise: 0.046,
-  armhole: { depth: 1.282, shoulder: 0.188, width: 0.06 },
+  armhole: { depth: 1.268, shoulder: 0.188, width: 0.06 },
   sleeve: femaleSleeve,
   collar: { neckline: 63, stand: 0.028, fall: { width: 0.046, point: 0.028 } },
 };
@@ -376,22 +460,22 @@ const WARDROBES: Record<UpperFigure, Tops> = {
       // 修身：衣身贴近胸、腰，袖窿小而高，袖子细
       slim: {
         ...maleShirt,
-        block: { front: 0.251, back: 0.26, hem: 0.261, suppression: 0.012, dart: 0, ...maleShoulder },
+        block: { front: 0.2585, back: 0.2675, hem: 0.261, suppression: 0.012, dart: 0, ...maleShoulder },
         ease: 0.01,
         drape: { top: [0.18, 0.125], hem: [0.18, 0.125] },
-        armhole: { depth: 1.28, shoulder: 0.207, width: 0.065 },
-        sleeve: { ...maleSleeve, bicep: 0.058, end: 0.037, ...sleeveEase.slim },
+        armhole: { depth: 1.26, shoulder: 0.207, width: 0.065 },
+        sleeve: { ...maleSleeve, bicep: 0.066, end: 0.037, ...sleeveEase.slim },
       },
       regular: maleShirt,
       // 宽松：落肩，袖窿低而深，衣身与袖子都有富余的布
       loose: {
         ...maleShirt,
         ease: 0.024,
-        block: { front: 0.294, back: 0.30, hem: 0.31, suppression: 0, dart: 0, ...maleShoulder },
+        block: { front: 0.3015, back: 0.3075, hem: 0.31, suppression: 0, dart: 0, ...maleShoulder },
         // 放量主要留在肩宽、胸宽和下摆，避免胸前多出来的进深堆在门襟一侧。
         drape: { top: [0.225, 0.145], hem: [0.232, 0.165] },
         armhole: { depth: 1.24, shoulder: 0.232, width: 0.08 },
-        sleeve: { ...maleSleeve, bicep: 0.08, end: 0.045, ...sleeveEase.loose },
+        sleeve: { ...maleSleeve, bicep: 0.088, end: 0.045, ...sleeveEase.loose },
       },
     },
     coat: maleCoat,
@@ -401,22 +485,22 @@ const WARDROBES: Record<UpperFigure, Tops> = {
     shirt: {
       slim: {
         ...femaleShirt,
-        block: { front: 0.226, back: 0.213, hem: 0.244, suppression: 0.014, dart: 0.14, ...femaleShoulder },
+        block: { front: 0.241, back: 0.228, hem: 0.251, suppression: 0.014, dart: 0.14, ...femaleShoulder },
         hem: 0.88,
         ease: 0.009,
         drape: { top: [0.158, 0.096], hem: [0.171, 0.108] },
-        armhole: { depth: 1.29, shoulder: 0.182, width: 0.056 },
-        sleeve: { ...femaleSleeve, bicep: 0.052, end: 0.035, ...sleeveEase.slim },
+        armhole: { depth: 1.27, shoulder: 0.182, width: 0.056 },
+        sleeve: { ...femaleSleeve, bicep: 0.059, end: 0.035, ...sleeveEase.slim },
       },
       regular: femaleShirt,
       loose: {
         ...femaleShirt,
-        block: { front: 0.248, back: 0.251, hem: 0.265, suppression: 0, dart: 0.06, ...femaleShoulder },
+        block: { front: 0.258, back: 0.261, hem: 0.265, suppression: 0, dart: 0.06, ...femaleShoulder },
         hem: 0.865,
         ease: 0.022,
         drape: { top: [0.188, 0.106], hem: [0.19, 0.12] },
         armhole: { depth: 1.25, shoulder: 0.208, width: 0.072 },
-        sleeve: { ...femaleSleeve, bicep: 0.072, end: 0.04, ...sleeveEase.loose },
+        sleeve: { ...femaleSleeve, bicep: 0.079, end: 0.04, ...sleeveEase.loose },
       },
     },
     coat: {
@@ -425,7 +509,7 @@ const WARDROBES: Record<UpperFigure, Tops> = {
       ease: 0.028,
       drape: { top: [0.185, 0.14], hem: [0.24, 0.165] },
       spread: { chest: 0.045, hem: 0.01 },
-      belt: { height: 1.09, girth: 0.67, width: 0.038, loops: COAT_LOOPS },
+      belt: { height: 1.09, girth: 0.75, width: 0.038, loops: COAT_LOOPS },
       armhole: { depth: 1.25, shoulder: 0.202, width: 0.07 },
       sleeve: { ...coatSleeve, bicep: 0.072, end: 0.05 },
       collar: { neckline: 61, stand: 0.028, fall: { width: 0.058, point: 0.032 } },
@@ -439,6 +523,29 @@ const WARDROBES: Record<UpperFigure, Tops> = {
       sleeve: { ...downSleeve, bicep: 0.087, end: 0.044 },
     },
   },
+};
+
+// 女式人台：身長约 168（由第七颈椎高推算），腰囲 96，裄 71。全长浴衣的寸法按割り出し法得到，
+// 上衣在おはしょり处截断，衽和衿到那里为止还没有收完。
+const yukata: RobeSpec = {
+  figure: 'female',
+  half: 'upper',
+  style: 'robe',
+  arms: 84,
+  body: {
+    shoulder: 0.347, back: 0.311, front: 0.259,
+    gore: { width: 0.135, depth: 0.83, tip: 0.23 },
+    neck: 0.09, setBack: 0.02, gap: 0.15,
+  },
+  sleeve: { width: 0.365, drop: 0.5, attach: 0.23, opening: 0.23, round: 0.08 },
+  collar: 0.055,
+  waist: { height: 1.14, half: [0.1475, 0.119], z: -0.005, tuck: 0.085 },
+  fall: { back: 0.335, side: 0.365, front: 0.415 },
+  hem: 0.99,
+  obi: { top: 1.217, bottom: 1.062, bow: { span: 0.3, width: 0.155 } },
+  cell: 0.017,
+  fabric: FABRICS.yukata,
+  quilting: null,
 };
 
 // 下装：腰头扣在腰上，其余从胯上垂下来
@@ -487,12 +594,31 @@ const trousers: TrousersSpec = {
   quilting: null,
 };
 
-const BOTTOMS = { pleated, skirt, trousers };
+// 下半身人台臀围 90.5：身幅合计 90.5 × 1.5 的一半减去衽 15，按 30 : 25 分给後幅、前幅。下摆盖过踝关节。
+const yukataSkirt: WrapSpec = {
+  half: 'lower',
+  style: 'wrap',
+  waist,
+  length: 0.985,
+  back: 0.288,
+  front: 0.241,
+  gore: 0.15,
+  shaping: { take: 0.035, depth: 0.18 },
+  girth: 0.95,
+  rise: { outer: 0.02, inner: 0.05 },
+  cell: 0.018,
+  fabric: FABRICS.yukataSkirt,
+  quilting: null,
+};
+
+const BOTTOMS = { pleated, skirt, trousers, yukataSkirt };
 
 /** 上装按人台选纸样，下装只有一套。相同选择返回同一对象，用作模拟缓存的键。 */
-export function garmentSpec(kind: TopKind, fit: ShirtFit, upperFigure: UpperFigure): TopSpec;
+export function garmentSpec(kind: Exclude<TopKind, 'yukata'>, fit: ShirtFit, upperFigure: UpperFigure): TopSpec;
+export function garmentSpec(kind: 'yukata', fit: ShirtFit, upperFigure: UpperFigure): RobeSpec;
 export function garmentSpec(kind: GarmentKind, fit: ShirtFit, upperFigure: UpperFigure): GarmentSpec;
 export function garmentSpec(kind: GarmentKind, fit: ShirtFit, upperFigure: UpperFigure): GarmentSpec {
+  if (kind === 'yukata') return yukata;
   const tops = WARDROBES[upperFigure];
   if (kind === 'shirt') return tops.shirt[fit];
   if (kind === 'coat' || kind === 'down') return tops[kind];
@@ -532,7 +658,7 @@ function resizeSleeve(base: TopSpec, arm: number): TopSpec {
 
 /** 裁片生成与镜头取景使用相同的成衣尺寸。 */
 export function sizedGarment(spec: GarmentSpec, pleatedLength: number | null, sleeve = SLEEVE_LENGTH.max): GarmentSpec {
-  if (spec.half === 'upper') return resizeSleeve(spec, sleeve);
+  if (spec.half === 'upper') return spec.style === 'robe' ? spec : resizeSleeve(spec, sleeve);
   return spec.style === 'pleated' && pleatedLength !== null ? resizePleats(spec, pleatedLength) : spec;
 }
 

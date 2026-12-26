@@ -13,7 +13,7 @@ import {
 import { TORSO_LOWER, TORSO_UPPER, type TorsoAngles } from './torso/joints';
 import { TORSO_PRESETS, presetSeat } from './torso/presets';
 
-const STORAGE_KEY = 'handref.settings';
+export const STORAGE_KEY = 'handref.settings';
 const SIDES = ['left', 'right'] as const;
 
 // 预设只记 id，微调或定格后才保存角度，避免同一姿势有两份数据。
@@ -22,7 +22,7 @@ type Pose = Pick<AppState, 'subject' | 'handsMode' | 'singleSide' | 'editSide'> 
   right: string | JointAngles;
 };
 
-interface Settings extends Pick<AppState, 'style' | 'boniness' | 'shading' | 'light' | 'view'> {
+export interface Settings extends Pick<AppState, 'style' | 'boniness' | 'shading' | 'light' | 'view'> {
   pose: Pose;
   garment: Pick<AppState['garment'], 'upperFigure' | 'fit' | 'sleeve' | 'pleatedLength' | 'tuning' | 'wind' | 'unbuttoned'> & { [H in Half]: { kind: AppState['garment'][H]['kind']; pose: string | TorsoAngles; seat?: string } };
   timerSeconds: number;
@@ -113,14 +113,6 @@ function valid(s: Settings): boolean {
   const camera = BACKGROUNDS.includes(view.background) && inRange(view.fov, RANGES.fov) && validFraming(s.framing);
   return poses && material && lighting && camera && TIMER_SECONDS.includes(s.timerSeconds) &&
     HAND_STYLES.includes(s.style) && validGarment(s.garment) && inRange(s.boniness, { min: 0, max: 1 });
-}
-
-/** 就地改写已保存的设置，change 返回是否有改动 */
-export async function rewriteSettings(change: (settings: Settings) => boolean): Promise<void> {
-  const raw = localStorage.getItem(STORAGE_KEY);
-  if (!raw) return;
-  const settings: Settings = JSON.parse(raw);
-  if (change(settings)) localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
 }
 
 /** 只恢复配置字段。摄像头、下载和倒计时一律从空闲状态开始。 */

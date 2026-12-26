@@ -1,8 +1,8 @@
 import { MathUtils, Plane, Vector3, type PerspectiveCamera } from 'three';
 import { tr } from '../i18n';
-import { setTorsoAngles, shownHalf, type AppState, type DressedHalf, type Store } from '../state';
+import { figureWorn, setTorsoAngles, shownHalf, type AppState, type DressedHalf, type Store } from '../state';
 import { BodyShape } from '../torso/bodyShape';
-import { figureFor, HALVES, perFigure, type Figure, type Half } from '../torso/figures';
+import { HALVES, perFigure, type Figure, type Half } from '../torso/figures';
 import { TORSO_DOFS, TORSO_LOWER, TORSO_UPPER, type TorsoAngles } from '../torso/joints';
 import { ARC_STEP, apart, distanceTo, dofArc, handleAxes, draggedPoint, pointAlong, ringThrough, slideAlong, type Carried, type ScreenPoint } from '../torso/arcs';
 import { follow } from '../torso/orbit';
@@ -132,7 +132,7 @@ export class PoseHandles {
   }
 
   private get figure(): Figure {
-    return figureFor(this.half, this.store.get().garment.upperFigure);
+    return figureWorn(this.store.get(), this.half);
   }
 
   private get dressed(): Readonly<DressedHalf> {

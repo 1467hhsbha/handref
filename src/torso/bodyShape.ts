@@ -195,10 +195,12 @@ export class BodyShape {
   /** 各部位的位掩码，供 distance 等只算其中一部分 */
   readonly parts: BodyParts;
 
-  /** figure：体型；crevice：肘窝、膝窝里，前臂贴着躯干、两腿相贴处的缝的单侧宽度（米），由要夹在里面的布料决定；0 为没有缝 */
+  /** figure：体型；crevice：肘窝、膝窝里，前臂贴着躯干、两腿相贴处的缝的单侧宽度（米），由要夹在里面的布料决定；0 为没有缝。
+   *  underfoot：膝、小腿、脚背贴地时离地留出的高度（米），压在下面的布都要放得下 */
   constructor(
     private readonly figure: Figure,
     readonly crevice = 0,
+    private readonly underfoot = 2 * crevice,
   ) {
     this.parts = bodyParts(figure);
     this.crevices = createCrevices(figure);
@@ -391,7 +393,7 @@ export class BodyShape {
     let d = this.union(mask);
     if (this.crevice === 0) return d;
     // 膝、脚背贴地时，两面之间仍要容得下布。只裁去碰撞体伸向地面的余量，不抬高整个人台。
-    if (this.figure.grounded) d = Math.max(d, 2 * this.crevice - y);
+    if (this.figure.grounded) d = Math.max(d, this.underfoot - y);
     for (const { one, other, joined } of this.parts.presses) {
       if (!(mask & one) || !(mask & other)) continue;
       // 离两者一样远的面是正中间，两侧各让出 crevice

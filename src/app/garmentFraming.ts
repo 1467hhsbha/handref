@@ -32,7 +32,22 @@ export function garmentPoints({ figure, p, q }: TorsoFrames, spec: GarmentSpec):
       corners(shape.b, new Vector3().setScalar(shape.r2), place);
     }
   }
-  if (spec.half === 'upper') {
+  if (spec.style === 'robe') {
+    // 袖兜从小臂垂下，羽根在背后伸出腰外。两者都大过人台的轮廓
+    const { sleeve: { drop }, waist: { half: [width, depth], z }, obi, hem } = spec;
+    for (const x of [-width, width]) for (const y of [obi.top, hem]) for (const back of [depth, obi.bow.width]) {
+      points.push(new Vector3(x, y, z - back), new Vector3(x, y, z + depth));
+    }
+    for (const side of SIDES) {
+      const [shoulder, elbow, wrist] = limbJoints(figure, side);
+      // 手臂越平，袖子垂得越长；手臂竖直时袖子顺着手臂，不再往下伸
+      const level = (from: number, to: number) => Math.hypot(p[to].x - p[from].x, p[to].z - p[from].z) / p[to].distanceTo(p[from]);
+      const forearm = level(elbow, wrist);
+      for (const [joint, share] of [[elbow, Math.max(forearm, level(shoulder, elbow))], [wrist, forearm]]) {
+        points.push(p[joint].clone().setY(p[joint].y - drop * share));
+      }
+    }
+  } else if (spec.half === 'upper') {
     // 大衣下摆会低于人台，宽袖也可能超过手臂轮廓。
     const [width, depth] = spec.drape.hem;
     for (const x of [-width, width]) for (const z of [-depth, depth]) points.push(new Vector3(x, spec.hem, z));
