@@ -34,8 +34,6 @@ const MAX_TRAVEL = 0.004;
 const PUSHES = 8;
 /** 手臂推开布的三角形的遍数：相邻三角形的位移取平均，一遍推不到位 */
 const LIMB_PASSES = 4;
-/** 手臂的圆台个数：两侧各有上臂、前臂（BodyShape.sweptLimbs） */
-const LIMBS = 4;
 /**
  * 让夹在一起的布跟着人台一起走，每子步做几遍：一处改了会牵连旁边的，一遍传一层。结果在一帧内逐子步接着用；
  * 一帧开头从头算起，多做几遍，要传得过两条腿之间夹着的六层百褶
@@ -112,8 +110,8 @@ export interface ClothInput extends ClothPattern {
   leash: Float32Array;
   /** 人台站在地上（y = 0）、可能坐着凳子：布也落在上面（torso/stool.ts） */
   grounded: boolean;
-  /** 人台有手臂：袖子的布面也不能被它穿过 */
-  arms: boolean;
+  /** 人台手臂上的圆台个数（BodyShape.sweptLimbs）：袖子的布面也不能被它们穿过。没有手臂为 0 */
+  limbs: number;
   /** 身前叠着几层布（GarmentMesh.layers） */
   layers?: number;
   open: ReadonlySet<number>;
@@ -175,7 +173,7 @@ export class ClothSolver {
   private readonly fabric: Fabric;
   private readonly leash: Float32Array;
   private readonly grounded: boolean;
-  private readonly arms: boolean;
+  private readonly limbs: number;
   /** 上一帧末凳面的高度 */
   private stool = 0;
   private readonly edges: Edges;
@@ -200,7 +198,7 @@ export class ClothSolver {
     private readonly gpu: ClothGpu,
     input: ClothInput,
   ) {
-    const { positions, index, fabric, leash, grounded, arms, layers = 1, backstop } = input;
+    const { positions, index, fabric, leash, grounded, limbs, layers = 1, backstop } = input;
     this.device = gpu.device;
     this.collarStart = input.collarStart;
     this.count = positions.length / 3;
@@ -215,7 +213,7 @@ export class ClothSolver {
     this.fabric = fabric;
     this.leash = leash;
     this.grounded = grounded;
-    this.arms = arms;
+    this.limbs = limbs;
     const { edges, hinges } = clothTopology(input, input.positions, input.collarStart, fabric);
     this.edges = edges;
     this.hinges = hinges;
@@ -598,7 +596,7 @@ export class ClothSolver {
     pack(buffers.carried, anchors.carried, undefined, substeps);
     this.field.move(body, reach);
     queue.writeBuffer(buffers.body, 0, this.field.data);
-    if (this.arms) queue.writeBuffer(buffers.limbs, 0, body.sweptLimbs());
+    if (this.limbs) queue.writeBuffer(buffers.limbs, 0, body.sweptLimbs());
     queue.writeBuffer(buffers.params, 0, this.params(substeps, interval, travel, gravity, stool, board));
     this.stool = stool;
   }
@@ -736,7 +734,7 @@ export class ClothSolver {
       // 长裙在地面堆叠时可同时有数千处边面相交，按边数预留，求解只遍历实际记录。
       crossings: this.buffer(Math.max(MIN_CROSSINGS, edgeCount) * 8),
       counts: this.buffer(8),
-      limbs: this.buffer(LIMBS * 64),
+      limbs: this.buffer(Math.max(this.limbs, 1) * 64),
       sum: this.buffer(perVertex),
       bound: this.buffer(new Uint32Array(count).fill(0xffffffff)),
     };
@@ -801,7 +799,7 @@ export class ClothSolver {
       release = { kernels: substeps.map((substep) => bind('releaseButtons', { pulls, substep })), count: open.size };
     }
     return {
-      limbs: this.arms && { push: substeps.map((substep) => bind('pushLimbs', { substep })), apply: bind('applyLimbs') },
+      limbs: this.limbs > 0 && { push: substeps.map((substep) => bind('pushLimbs', { substep })), apply: bind('applyLimbs') },
       buttons,
       release,
       clearCrossings: bind('clearCrossings'),

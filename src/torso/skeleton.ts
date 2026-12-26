@@ -11,7 +11,7 @@ import { settle, type Support } from './stool';
  * 关节角度直接按人体空间的轴定义（joints.ts）。
  * 手臂、腿只写右侧，左侧沿 X 镜像得到：位置 x 取反，局部旋转按 mirrorRotation 镜像，同一组角度在两侧含义相同。
  * 骨盆是根；胸廓绕腰椎（chest 关节）弯曲、侧弯、扭转，腿从髋关节摆动。
- * 人台没有头和手：颈根、手腕、脚尖没有自由度，是躯干、前臂、脚的末端（拖动它们来摆姿势，见 reach.ts）。
+ * 人台没有头，只有全身人台有手，手指不单独动。颈根、手腕、脚尖是躯干、前臂、脚的末端（拖动它们来摆姿势，见 reach.ts）。
  */
 
 export const CENTRAL_JOINTS = ['pelvis', 'chest', 'neck'] as const;

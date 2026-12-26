@@ -157,6 +157,8 @@ function mixSkins(a: [number, number][], b: [number, number][], share: number): 
  * 举手时袖子顺着手臂滑下来，太快会把肩上的布挤得穿过自己（米/秒）
  */
 const SLEEVE_SPEED = 0.8;
+/** 大袖衫的袖子深达 72cm、腋下没有开口，手臂再快，袖底来不及滑开就被夹在胳膊和身子之间，揉成碎皱（米/秒，按指尖算） */
+const OPEN_ROBE_SPEED = 0.5;
 
 function bindTo({ joints, weights }: Hang, v: number, skin: [number, number][]): void {
   for (let k = 0; k < INFLUENCES; k++) [joints[v * INFLUENCES + k], weights[v * INFLUENCES + k]] = skin[k] ?? [0, 0];
@@ -181,7 +183,7 @@ function buildOpenRobe(spec: OpenRobeSpec, figure: Figure, body: BodyShape, bind
     bindTo(hang, v, armSkin(points[v], body, region));
   });
   const sheet = layOut(sewn.panels, null);
-  return { figure, bind, moveSpeed: SLEEVE_SPEED, seamLines: true, cell: spec.cell, ...join(sewn), ...hang, sheet, ...PLAIN };
+  return { figure, bind, moveSpeed: OPEN_ROBE_SPEED, seamLines: true, cell: spec.cell, ...join(sewn), ...hang, sheet, ...PLAIN };
 }
 
 /** 二部式浴衣的上衣：帯压住的一段跟着腰走，其余只靠缝线、接触和重力 */

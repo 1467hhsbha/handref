@@ -12,7 +12,7 @@ import { CollarFit } from '../src/garment/CollarFit';
 import { COLLAR_AROUND, COLLAR_ROW } from '../src/garment/trims';
 import { ClothSurface } from '../src/garment/ClothSurface';
 import { ClothSimulation } from '../src/garment/ClothSimulation';
-import { BOTTOM_KINDS, GARMENT_KINDS, DEFAULT_PLEATED_LENGTH, PLEATED_LENGTH, SHARPNESS_RANGE, SHIRT_FITS, SLEEVE_LENGTH, STIFFNESS_RANGE, TOP_KINDS, defaultTuning, figureOf, garmentSpec, resizePleats, sizedGarment, tunedFabric, type PleatedSpec, type BottomSpec, type GarmentKind, type GarmentSpec, type TopKind, type TopSpec, type TrousersSpec, type WrapSpec } from '../src/garment/garments';
+import { BOTTOM_KINDS, GARMENT_KINDS, DEFAULT_PLEATED_LENGTH, PLEATED_LENGTH, SHARPNESS_RANGE, SHIRT_FITS, SLEEVE_LENGTH, STIFFNESS_RANGE, TOP_KINDS, figureOf, garmentSpec, resizePleats, sizedGarment, tunedFabric, type PleatedSpec, type BottomSpec, type GarmentKind, type GarmentSpec, type TopKind, type TopSpec, type TrousersSpec, type WrapSpec } from '../src/garment/garments';
 import { CALM, DEFAULT_WIND, WIND_SPEED, type WindState } from '../src/garment/Wind';
 import { draftGarment } from '../src/garment/draft';
 import { draftTrousers } from '../src/garment/draftTrousers';
@@ -1659,8 +1659,8 @@ describe('平裁的衣服', () => {
         expect(Math.abs(side.length - mate.length), `${mate.panel}–${side.panel}`).toBeLessThan(0.0005);
       }
     }
-    // 浴衣上衣：背、脇、衽、袖付、袖下、衿付け合计；下裳：背、脇、衽；大袖衫：后中、侧缝、袖底、接袖、领襟缘、袖口缘
-    expect(sewn).toBeGreaterThan({ yukata: 5, yukataSkirt: 4.5, daxiushan: 9 }[kind]);
+    // 浴衣上衣：背、脇、衽、袖付、袖下、衿付け合计；下裳：背、脇、衽；大袖衫：后中、侧缝、袖底、接袖、领襟
+    expect(sewn).toBeGreaterThan({ yukata: 5, yukataSkirt: 4.5, daxiushan: 10 }[kind]);
   });
 
   it('袖口、身八つ口和振り都敞着', () => {
@@ -1755,19 +1755,26 @@ describe('大袖衫', () => {
   const spec = garmentSpec('daxiushan', 'regular', 'female');
   const mesh = meshOf('daxiushan');
 
-  it('净尺寸与黄昇墓的实测一致；两只袖口全敞，前襟、下摆、侧衩连成一圈自由边', () => {
+  it('净尺寸与平铺照量得的一致：前短后长；两只袖口全敞，其余自由边连成一圈', () => {
     const { cut, index, panel } = mesh;
     const size = (p: number, axis: 0 | 1) => {
       const at = Array.from(index).flatMap((_, t) => (panel[Math.floor(t / 3)] === p ? [cut.uv[2 * cut.index[t] + axis]] : []));
       return at.reduce((max, v) => Math.max(max, v), -Infinity) - at.reduce((min, v) => Math.min(min, v), Infinity);
     };
-    // 裁片依次为左身、左接袖、左袖口缘
-    expect(size(0, 1)).toBeCloseTo(2 * 1.2, 3);
-    expect(size(0, 0) + size(1, 0) + size(2, 0)).toBeCloseTo(1.82 / 2, 3);
-    expect(size(2, 1)).toBeCloseTo(2 * 0.68, 3);
+    // 裁片依次为左身、左接袖、右身、右接袖、领襟
+    for (const [body, sleeve] of [[0, 1], [2, 3]]) {
+      expect(size(body, 1)).toBeCloseTo(1.15 + 1.57, 3);
+      expect(size(body, 0) + size(sleeve, 0)).toBeCloseTo(2.02 / 2, 3);
+    }
+    expect(size(4, 1)).toBeCloseTo(0.089, 3);
     const loops = openings(index);
     expect(loops).toHaveLength(3);
-    expect(loops.filter((loop) => loop.every((v) => Math.abs(mesh.positions[3 * v]) > 0.8))).toHaveLength(2);
+    const cuffs = loops.filter((loop) => loop.every((v) => Math.abs(mesh.positions[3 * v]) > 0.8));
+    expect(cuffs).toHaveLength(2);
+    for (const cuff of cuffs) {
+      const down = Array.from(cut.vertex.keys()).filter((c) => cuff.includes(cut.vertex[c])).map((c) => cut.uv[2 * c + 1]);
+      expect(Math.max(...down) - Math.min(...down)).toBeCloseTo(2 * spec.sleeve.opening, 2);
+    }
   });
 
   it('各个姿势里，全身人台的皮肤露出碰撞体不超过布的间距，不会顶穿衣服', async () => {
@@ -1807,44 +1814,44 @@ describe('大袖衫', () => {
     return deepest;
   }
 
-  it('站立时前襟从胸前垂直落到下摆，不往前撑；左右两襟对称', async () => {
+  it('站立时前襟从胸前直落到下摆，不往前撑；左右两襟对称', async () => {
     const cloth = new ClothSimulation(gpu, mesh, spec.fabric);
     try {
       (await cloth.prepareStanding(new Vector3(0, -9.8, 0)))();
       const standing = standingAngles(mesh.figure);
       await simulate(cloth, standing, [[standing, 5, 160]], 30);
       const { cut, index, panel } = mesh, x = cloth.positions;
-      /** 左（0）、右（3）身片的前襟上，离肩线 depth 深处的一点 */
+      /** 左（0）、右（2）身片的前襟上，离肩线 depth 深处的一点 */
       const edge = (p: number, depth: number) => {
         const corners = Array.from(index.keys()).filter((c) => panel[Math.floor(c / 3)] === p);
         const at = (c: number, axis: 0 | 1) => cut.uv[2 * cut.index[c] + axis];
         const center = p === 0 ? Math.min(...corners.map((c) => at(c, 0))) : Math.max(...corners.map((c) => at(c, 0)));
-        const shoulder = Math.max(...corners.map((c) => at(c, 1))) - spec.length;
-        const off = (c: number) => Math.hypot(Math.abs(at(c, 0) - center) - spec.neck.width, shoulder - at(c, 1) - depth);
+        const shoulder = Math.min(...corners.map((c) => at(c, 1))) + spec.length.front;
+        const off = (c: number) => Math.hypot(Math.abs(at(c, 0) - center) - MathUtils.lerp(spec.neck.width, spec.neck.hem, depth / spec.length.front), shoulder - at(c, 1) - depth);
         return new Vector3().fromArray(x, 3 * index[corners.reduce((best, c) => (off(c) < off(best) ? c : best))]);
       };
-      const [left, right] = [0, 3].map((p) => ({ chest: edge(p, 0.35), hem: edge(p, spec.length) }));
-      // 直片搭在斜肩上，越过胸前后本来就往前斜约 3°（4cm）；布太硬、格子太粗时会撑到 7cm
-      for (const { chest, hem } of [left, right]) expect(Math.abs(hem.z - chest.z)).toBeLessThan(0.055);
-      expect(Math.abs(left.hem.x + right.hem.x)).toBeLessThan(0.02);
-      expect(Math.abs(left.hem.z - right.hem.z)).toBeLessThan(0.01);
+      const [left, right] = [0, 2].map((p) => ({ chest: edge(p, 0.35), hem: edge(p, spec.length.front) }));
+      // 直片搭在斜肩上，越过胸前后本来就往前斜 4°~5.5°（5.7~7.8cm）；布减软四成、格子加密到 1.4cm 都一样
+      for (const { chest, hem } of [left, right]) expect(Math.abs(hem.z - chest.z)).toBeLessThan(0.09);
+      // 两襟没有系在一起，各自由摩擦停住：下摆角前后可差 3cm，合倾角差 1.5°
+      expect(Math.abs(left.hem.x + right.hem.x)).toBeLessThan(0.03);
+      expect(Math.abs(left.hem.z - right.hem.z)).toBeLessThan(0.035);
     } finally {
       cloth.dispose();
     }
   }, 60000);
 
-  const soft = { stiffness: STIFFNESS_RANGE.min, sharpness: SHARPNESS_RANGE.min };
-  const crisp = { stiffness: STIFFNESS_RANGE.max, sharpness: SHARPNESS_RANGE.max };
   it.each([
-    ...TORSO_PRESETS.upper.map(({ id }) => [id, '默认', defaultTuning('daxiushan')] as const),
-    ['raise', '最软', soft] as const,
-    ['raise', '最硬', crisp] as const,
-  ])('从站立换到各个姿势，停稳后手臂不从袖子里顶出来，布不穿进人台、不穿过自己（%s %s）', async (id, _, tuning) => {
-    const cloth = new ClothSimulation(gpu, mesh, tunedFabric(spec, tuning));
+    ...TORSO_PRESETS.upper.map(({ id }) => [id, spec.fabric.sharpness] as const),
+    ['raise', SHARPNESS_RANGE.min] as const,
+    ['raise', SHARPNESS_RANGE.max] as const,
+  ])('从站立换到各个姿势，停稳后手臂不从袖子里顶出来，布不穿进人台、不穿过自己（%s，折痕锐度 %s）', async (id, sharpness) => {
+    const cloth = new ClothSimulation(gpu, mesh, { ...spec.fabric, sharpness });
     try {
       const restart = await cloth.prepareStanding(new Vector3(0, -9.8, 0));
       restart();
-      const { asleepAt } = await simulate(cloth, standingAngles(mesh.figure), [[torsoAnglesById(id), 5, 240]], 30);
+      // 手臂放得慢，举手要走 5 秒多才到位，之后再给布 5 秒停稳
+      const { asleepAt } = await simulate(cloth, standingAngles(mesh.figure), [[torsoAnglesById(id), 5, 360]], 30);
       expect(asleepAt).toBeGreaterThan(0);
       expect(inside(cloth)).toBe(0);
       expect(armPierced(cloth)).toBeLessThan(0.002);
@@ -1983,8 +1990,8 @@ describe('服装预设起步和布料拉扯', () => {
       await simulate(cloth, angles, [[angles, 5, 90]], 30);
       expect(height()).toBeLessThan(lifted);
       if (kind === 'trousers') expect(piercedLegs(cloth, mesh.index)).toBe(0);
-      // 和服的袖口宽，举手时滑到肘部以上，不裹着小臂
-      else if (kind === 'yukata') expect(selfCrossings(cloth.positions, mesh.index)).toHaveLength(0);
+      // 浴衣、大袖衫的袖口宽，举手时滑到肘部以上，不裹着小臂
+      else if (kind === 'yukata' || kind === 'daxiushan') expect(selfCrossings(cloth.positions, mesh.index)).toHaveLength(0);
       else for (const side of SIDES) {
         // 举手时袖口会往肘部滑。沿前臂中段的横截面向四周发射射线，检查袖管仍包围手臂。
         const elbow = torsoJoint(limbName('elbow', side));

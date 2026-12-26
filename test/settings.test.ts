@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SHIRT_BUTTONS } from '../src/garment/garments';
+import { KINDS, SHIRT_BUTTONS } from '../src/garment/garments';
+import type { WindState } from '../src/garment/Wind';
 import { migrateStoredData } from '../src/migrate';
 import { anglesById } from '../src/hand/presets';
 import type { Framing } from '../src/render/CameraRig';
@@ -8,6 +9,8 @@ import {
   Store, applyPreset, applyTorsoPreset, applyTracking, createInitialState, freezeTracking, setAngle, setSubject, setTorsoAngles,
 } from '../src/state';
 import { HALVES } from '../src/torso/figures';
+import { TORSO_DOFS } from '../src/torso/joints';
+import { baseName } from '../src/torso/skeleton';
 
 const framing: Framing = { manual: true, position: [0.2, 0.1, 0.5], target: [0.03, 0, 0], up: [0, 1, 0] };
 
@@ -77,10 +80,9 @@ describe('本地配置', () => {
       s.garment.upperFigure = 'female';
       s.garment.lower.kind = 'trousers';
       s.garment.pleatedLength = 68;
-      expect(s.garment.lower.wind).toEqual({ speed: 2.5, azimuth: 90 });
-      expect(s.garment.upper.wind.speed).toBe(0);
-      s.garment.lower.wind.speed = 3;
-      s.garment.lower.wind.azimuth = 0;
+      for (const kind of ['trousers', 'daxiushan'] as const) expect(s.garment.wind[kind]).toEqual({ speed: 2.5, azimuth: 90 });
+      expect(s.garment.wind.shirt.speed).toBe(0);
+      s.garment.wind.trousers = { speed: 3, azimuth: 0 };
       s.garment.held = true;
       applyTorsoPreset(s, 'lower', 'sit');
       applyTorsoPreset(s, 'upper', 'akimbo');
@@ -97,10 +99,10 @@ describe('本地配置', () => {
     const { subject, garment, presetId } = loadSettings('zh', snapshot).state;
     expect(subject).toBe('lower');
     expect(garment.pleatedLength).toBe(68);
-    expect(garment.lower.wind).toEqual({ speed: 3, azimuth: 0 });
-    expect(garment.upper.wind.speed).toBe(0);
-    store.update((s) => (s.garment.lower.wind.speed = 0));
-    expect(loadSettings('zh', snapshot).state.garment.lower.wind.speed).toBe(0);
+    expect(garment.wind.trousers).toEqual({ speed: 3, azimuth: 0 });
+    expect(garment.wind.pleated).toEqual({ speed: 2.5, azimuth: 90 });
+    store.update((s) => (s.garment.wind.trousers.speed = 0));
+    expect(loadSettings('zh', snapshot).state.garment.wind.trousers.speed).toBe(0);
     expect(garment.lower.kind).toBe('trousers');
     expect(garment.lower.presetId).toBeNull();
     expect(garment.lower.seat?.id).toBe('sit');
@@ -121,23 +123,29 @@ describe('本地配置', () => {
     expect(state.source).toBe('preset');
   });
 
-  it('打开网页时把旧设置的短袖换成袖长、补上新衣服的面料参数、把风归给下装，其余原样保留，再跑一遍不变', async () => {
+  it.each([
+    ['只有下装的风', { speed: 0, azimuth: 90 }, (g: any, lower: WindState) => (g.wind = lower)],
+    ['上下装各一份风', { speed: 1, azimuth: -90 }, (g: any, lower: WindState, upper: WindState) => {
+      delete g.wind;
+      g.lower.wind = lower;
+      g.upper.wind = upper;
+    }],
+  ] as const)('打开网页时把旧设置的短袖换成袖长、补上新衣服的面料参数、把风分给每件衣服，其余原样保留，再跑一遍不变（%s）', async (_, upper, write) => {
     const store = new Store(createInitialState('zh'));
     store.update((s) => {
       setSubject(s, 'upper');
       s.boniness = 0.8;
       s.garment.tuning.shirt.stiffness = 2;
       s.garment.sleeve = 0.75;
-      s.garment.lower.wind = { speed: 4, azimuth: 180 };
+      for (const kind of KINDS.upper) if (kind !== 'daxiushan') s.garment.wind[kind] = { ...upper };
+      for (const kind of KINDS.lower) s.garment.wind[kind] = { speed: 4, azimuth: 180 };
     });
     const old = JSON.parse(observeSettings(store, { framing })());
     old.garment.sleeve = 'short';
     delete old.garment.tuning.yukata;
     delete old.garment.tuning.yukataSkirt;
     delete old.garment.tuning.daxiushan;
-    old.garment.wind = old.garment.lower.wind;
-    delete old.garment.lower.wind;
-    delete old.garment.upper.wind;
+    write(old.garment, { speed: 4, azimuth: 180 }, upper);
     let saved = JSON.stringify(old);
     vi.stubGlobal('localStorage', { getItem: () => saved, setItem: (_: string, data: string) => (saved = data) });
     try {
@@ -146,6 +154,40 @@ describe('本地配置', () => {
       const once = saved;
       await migrateStoredData();
       expect(saved).toBe(once);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('打开网页时给微调过的旧姿势补上手腕的角度，其余关节不变', async () => {
+    const store = new Store(createInitialState('zh'));
+    const wrist = (joint: number) => baseName(joint) === 'wrist';
+    store.update((s) => setTorsoAngles(s, 'upper', s.garment.upper.angles.map((a, i) => (wrist(TORSO_DOFS[i].joint) ? 0 : i === 0 ? 0.1 : a))));
+    const old = JSON.parse(observeSettings(store, { framing })());
+    const { pose } = old.garment.upper;
+    old.garment.upper.pose = pose.filter((_: number, i: number) => !wrist(TORSO_DOFS[i].joint));
+    expect(old.garment.upper.pose.length).toBeLessThan(pose.length);
+    let saved = JSON.stringify(old);
+    vi.stubGlobal('localStorage', { getItem: () => saved, setItem: (_: string, data: string) => (saved = data) });
+    try {
+      await migrateStoredData();
+      expect(loadSettings('zh').state.garment.upper.angles).toEqual(pose);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('打开网页时把大袖衫调过的软硬换回固定值，其他衣服的不动', async () => {
+    const store = new Store(createInitialState('zh'));
+    const old = JSON.parse(observeSettings(store, { framing })());
+    old.garment.tuning.daxiushan.stiffness = 0.25;
+    old.garment.tuning.coat.stiffness = 0.25;
+    let saved = JSON.stringify(old);
+    vi.stubGlobal('localStorage', { getItem: () => saved, setItem: (_: string, data: string) => (saved = data) });
+    try {
+      await migrateStoredData();
+      const { tuning } = loadSettings('zh').state.garment;
+      expect([tuning.daxiushan.stiffness, tuning.coat.stiffness]).toEqual([1, 0.25]);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -161,7 +203,7 @@ describe('本地配置', () => {
       { ...data, garment: { ...data.garment, lower: { ...data.garment.lower, kind: 'shirt' } } },
       { ...data, garment: { ...data.garment, upper: { ...data.garment.upper, pose: [1] } } },
       { ...data, garment: { ...data.garment, pleatedLength: 1000 } },
-      { ...data, garment: { ...data.garment, upper: { ...data.garment.upper, wind: { speed: 99, azimuth: 0 } } } },
+      { ...data, garment: { ...data.garment, wind: { ...data.garment.wind, coat: { speed: 99, azimuth: 0 } } } },
       { ...data, garment: { ...data.garment, sleeve: 3 } },
       { ...data, garment: { ...data.garment, unbuttoned: 0.5 } },
       { ...data, garment: { ...data.garment, unbuttoned: 1 << SHIRT_BUTTONS } },

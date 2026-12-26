@@ -1,7 +1,7 @@
 import type { ArchiveStatus } from './garment/clothArchive';
 import type { ClothFailure } from './garment/clothProtocol';
-import { GARMENT_KINDS, SLEEVE_LENGTH, defaultTuning, figureOf, type FabricTuning, type GarmentKind, type KindOf, type ShirtFit } from './garment/garments';
-import { CALM, DEFAULT_WIND, type WindState } from './garment/Wind';
+import { GARMENT_KINDS, SLEEVE_LENGTH, defaultTuning, defaultWind, figureOf, type FabricTuning, type GarmentKind, type KindOf, type ShirtFit } from './garment/garments';
+import type { WindState } from './garment/Wind';
 import type { HandStyle } from './hand/body';
 import type { JointAngles } from './hand/joints';
 import { anglesById } from './hand/presets';
@@ -54,8 +54,6 @@ export interface DressedHalf<K extends GarmentKind = GarmentKind> {
   presetId: string | null;
   /** 微调后 presetId 清空，仍保留落座时的座位。 */
   seat: ReturnType<typeof presetSeat>;
-  /** 吹着这半身衣服的风 */
-  wind: WindState;
   editing: number | null;
 }
 
@@ -96,6 +94,8 @@ export interface AppState {
     /** 从领口往下，位 i 为 1 表示第 i + 1 颗纽扣解开。 */
     unbuttoned: number;
     tuning: Record<GarmentKind, FabricTuning>;
+    /** 吹着每件衣服的风 */
+    wind: Record<GarmentKind, WindState>;
     failure: ClothFailure | null;
     archive: ArchiveStatus | null;
     fineTuning: boolean;
@@ -167,13 +167,14 @@ export function createInitialState(locale: Locale): AppState {
       pleatedLength: null,
       unbuttoned: 0,
       tuning: Object.fromEntries(GARMENT_KINDS.map((kind) => [kind, defaultTuning(kind)])) as Record<GarmentKind, FabricTuning>,
+      wind: Object.fromEntries(GARMENT_KINDS.map((kind) => [kind, defaultWind(kind)])) as Record<GarmentKind, WindState>,
       failure: null,
       archive: null,
       fineTuning: false,
       pulling: false,
       held: false,
-      upper: { kind: 'shirt', ...presetPose(FIRST_PRESET.upper), editing: null, wind: { ...CALM } },
-      lower: { kind: 'pleated', ...presetPose(FIRST_PRESET.lower), editing: null, wind: { ...DEFAULT_WIND } },
+      upper: { kind: 'shirt', ...presetPose(FIRST_PRESET.upper), editing: null },
+      lower: { kind: 'pleated', ...presetPose(FIRST_PRESET.lower), editing: null },
     },
     source: 'preset',
     tracking: { starting: null, frozen: false, timerSeconds: 5, countdown: null },

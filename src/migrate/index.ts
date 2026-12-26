@@ -1,9 +1,12 @@
-import { GARMENT_KINDS, defaultTuning, type FabricTuning, type GarmentKind } from '../garment/garments';
+import { GARMENT_KINDS, KINDS, defaultTuning, defaultWind, stiffnessFixed, type FabricTuning, type GarmentKind } from '../garment/garments';
 import type { ClothRecord } from '../garment/clothArchive';
 import { CALM, type WindState } from '../garment/Wind';
+import { HALVES, type Half } from '../torso/figures';
+import type { Settings } from '../settings';
 import { torsoAnglesById } from '../torso/presets';
 import { rewriteCloths, rewriteSettings } from './rewrite';
 import { coarserTrousers } from './trousers';
+import { wristAngles } from './wrists';
 
 /**
  * 打开网页时统一把用户浏览器里的旧数据（设置、布形存档）转成当前格式，之后其余代码只认当前格式。
@@ -20,11 +23,21 @@ function sleevePosition(target: { sleeve: number }, adjustable = true): boolean 
   return true;
 }
 
-/** 设置里存着每一件衣服的面料参数：新增的衣服用默认值补上。返回是否有改动 */
-function newGarments({ tuning }: { tuning: Partial<Record<GarmentKind, FabricTuning>> }): boolean {
-  const missing = GARMENT_KINDS.filter((kind) => !tuning[kind]);
-  for (const kind of missing) tuning[kind] = defaultTuning(kind);
+/** 设置里存着每一件衣服的面料参数和风：新增的衣服用默认值补上。返回是否有改动 */
+function newGarments({ tuning, wind }: { tuning: Partial<Record<GarmentKind, FabricTuning>>; wind: Partial<Record<GarmentKind, WindState>> }): boolean {
+  const missing = GARMENT_KINDS.filter((kind) => !tuning[kind] || !wind[kind]);
+  for (const kind of missing) {
+    tuning[kind] ??= defaultTuning(kind);
+    wind[kind] ??= defaultWind(kind);
+  }
   return missing.length > 0;
+}
+
+/** 软硬不可调的衣服，把以前调过的倍数换回 1。返回是否有改动 */
+function fixedStiffness(kind: GarmentKind, tuning: FabricTuning): boolean {
+  if (!stiffnessFixed(kind) || tuning.stiffness === 1) return false;
+  tuning.stiffness = 1;
+  return true;
 }
 
 /** 布形存档同时记着预设和它的角度：预设调整后换成现在的角度，手臂才不会插进身体。返回是否有改动 */
@@ -36,12 +49,22 @@ function presetAngles(record: ClothRecord): boolean {
   return true;
 }
 
-/** 原来只有下装吹风，风存在 garment 上；现在上下装各存各的，上衣从无风开始。返回是否有改动 */
-function windPerHalf(garment: { wind?: WindState; upper: { wind: WindState }; lower: { wind: WindState } }): boolean {
-  if (!garment.wind) return false;
-  garment.lower.wind = garment.wind;
-  garment.upper.wind = { ...CALM };
-  delete garment.wind;
+/** 设置里存的是预设名，或微调过的角度。返回是否有改动 */
+const savedPose = ({ pose }: Settings['garment'][Half]): boolean => typeof pose !== 'string' && wristAngles(pose);
+
+type OldWind = { wind?: WindState | Partial<Record<GarmentKind, WindState>> } & Record<Half, { kind: string; wind?: WindState }>;
+
+/**
+ * 风现在每件衣服各存一份。最早只有下装吹风，存在 garment.wind 上；后来上下装各存一份，存在 upper、lower 里。
+ * 各件衣服沿用所在半身的风；大袖衫没有随旧格式发布过，用自己的默认。返回是否有改动
+ */
+function windPerGarment(garment: OldWind): boolean {
+  const { wind, upper, lower } = garment;
+  if (wind && !('speed' in wind)) return false;
+  const old: Record<Half, WindState> = { upper: upper.wind ?? CALM, lower: (lower.wind ?? wind) as WindState };
+  garment.wind = Object.fromEntries(HALVES.flatMap((half) => KINDS[half].filter((kind) => kind !== 'daxiushan').map((kind) => [kind, { ...old[half] }])));
+  delete upper.wind;
+  delete lower.wind;
   return true;
 }
 
@@ -51,8 +74,8 @@ function windPerHalf(garment: { wind?: WindState; upper: { wind: WindState }; lo
  */
 export async function migrateStoredData(): Promise<void> {
   const results = await Promise.allSettled([
-    rewriteSettings(({ garment }) => [sleevePosition(garment), newGarments(garment), windPerHalf(garment)].includes(true)),
-    rewriteCloths((record) => [sleevePosition(record.options, record.options.kind === 'shirt'), presetAngles(record), coarserTrousers(record)].includes(true)),
+    rewriteSettings(({ garment }) => [...HALVES.map((half) => savedPose(garment[half])), sleevePosition(garment), windPerGarment(garment), newGarments(garment), ...GARMENT_KINDS.map((kind) => fixedStiffness(kind, garment.tuning[kind]))].includes(true)),
+    rewriteCloths((record) => [wristAngles(record.angles), sleevePosition(record.options, record.options.kind === 'shirt'), fixedStiffness(record.options.kind, record.options.tuning), presetAngles(record), coarserTrousers(record)].includes(true)),
   ]);
   // 浏览器禁用站点存储或记录损坏时，仍允许打开工具
   for (const r of results) if (r.status === 'rejected') console.warn('无法迁移 HandRef 本地数据', r.reason);

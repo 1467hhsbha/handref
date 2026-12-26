@@ -31,7 +31,8 @@ export function applyRecord(s: AppState, record: ClothRecord): void {
     }
   } else if (options.kind === 'pleated') g.pleatedLength = options.pleatedLength;
   g.tuning[options.kind] = { ...options.tuning };
-  Object.assign(g[subject], { angles: angles.slice(), presetId, wind: { ...wind }, seat: seat ? presetSeat(seat) : null });
+  g.wind[options.kind] = { ...wind };
+  Object.assign(g[subject], { angles: angles.slice(), presetId, seat: seat ? presetSeat(seat) : null });
   g.held = false;
   g.pulling = false;
 }

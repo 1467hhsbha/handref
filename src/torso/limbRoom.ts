@@ -1,15 +1,25 @@
 import { Vector3 } from 'three';
 import { LEG_SAMPLES, legClearance } from './legContact';
 import { angleBetween } from '../math/rotation';
-import { BodyShape, limbJoints } from './bodyShape';
-import { perFigure, type Figure } from './figures';
+import { BodyShape, armCones, limbJoints } from './bodyShape';
+import { FIGURES, perFigure, type Figure } from './figures';
 import { without } from './partSet';
 import { TORSO_UPPER, createTorsoPose, jointDofs, torsoPoseFromAngles, type TorsoAngles } from './joints';
 import { SIDES, articulate, createFrames, interpolateFrames, limbName, torsoJoint, type TorsoFrames } from './skeleton';
 
-// 上装通过前臂中轴检查袖子所需空间。下装直接检查腿脚网格的表面间距。
+// 上装通过前臂中轴（有手的连同各指的中轴）检查袖子所需空间。下装直接检查腿脚网格的表面间距。
 const FOREARM = [0, 0.25, 0.5, 0.75, 1] as const;
-export const roomSamples = (figure: Figure) => (figure.arms ? FOREARM.length : LEG_SAMPLES) * SIDES.length;
+/** 前臂与手的中轴上要检查的点：所在关节、离关节的静止偏移，与离身体至少多远。手指比手腕细，隔着同样厚的袖子可以离身体更近 */
+const armSamples = perFigure((figure) => SIDES.map((side) => {
+  const [, bend, end] = limbJoints(figure, side);
+  const forearm = FOREARM.map((t) => ({ joint: bend, offset: figure.offsets[end].clone().multiplyScalar(t), room: figure.sleeveRoom }));
+  const wrist = armCones(figure).find(({ joint }) => joint === bend)!.shape.r2;
+  // 手上各段的根部紧挨着手腕，只查远端
+  const hand = armCones(figure).filter(({ joint }) => joint === end)
+    .map(({ shape: { b, r2 } }) => ({ joint: end, offset: b.clone().sub(figure.rest[end]), room: figure.sleeveRoom - wrist + r2 }));
+  return [...forearm, ...hand];
+}));
+export const roomSamples = (figure: Figure) => (figure.arms ? armSamples(figure)[0].length : LEG_SAMPLES) * SIDES.length;
 /** 沿路检查时相邻两处各关节最多转过多少（弧度）：手腕因此最多移动约 3cm，跨不过躯干 */
 const STRIDE = 0.05;
 /** 碰到身体的那一步再二分几次：停得离身体的距离误差在毫米以内 */
@@ -22,17 +32,16 @@ export function jointFrames(figure: Figure, angles: TorsoAngles): TorsoFrames {
 
 /** 扣除所需空间后的净间距（米）。负值表示空间不足。 */
 export function limbClearance(frames: TorsoFrames, out: Float64Array): Float64Array {
-  const { figure, p } = frames;
+  const { figure, p, q } = frames;
   if (!figure.arms) return legClearance(frames, out);
   const body = bodyOf(figure).setPose(frames);
   const { all, limb } = body.parts;
   let n = 0;
-  SIDES.forEach((side) => {
-    const [, bend, end] = limbJoints(figure, side);
+  SIDES.forEach((side, arm) => {
     const others = without(all, limb[side]);
-    for (const place of FOREARM) {
-      at.lerpVectors(p[bend], p[end], place);
-      out[n++] = body.distance(at.x, at.y, at.z, others) - figure.sleeveRoom;
+    for (const { joint, offset, room } of armSamples(figure)[arm]) {
+      at.copy(offset).applyQuaternion(q[joint]).add(p[joint]);
+      out[n++] = body.distance(at.x, at.y, at.z, others) - room;
     }
   });
   return out;
@@ -159,4 +168,4 @@ const bodyOf = perFigure((figure) => new BodyShape(figure));
 const framesOf = perFigure(createFrames);
 const pose = createTorsoPose();
 const at = new Vector3();
-const room = new Float64Array(Math.max(FOREARM.length, LEG_SAMPLES) * SIDES.length);
+const room = new Float64Array(Math.max(LEG_SAMPLES * SIDES.length, ...Object.values(FIGURES.upper).map(roomSamples)));

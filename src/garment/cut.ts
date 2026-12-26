@@ -47,7 +47,7 @@ export interface CutSheet {
 
 /** 裁片之间、裁片与图边之间的空隙（米）：缝线画不到相邻的裁片上，也留出贴图逐级缩小时的余量 */
 const GAP = 0.02;
-/** 排料的最小宽度（米） */
+/** 排料的宽度（米）；有更长的一片时放宽到放得下它 */
 const SHEET_WIDTH = 2;
 
 /**
@@ -66,9 +66,10 @@ export function layOut(pieces: { uv: Float32Array; outline: CutOutline }[], quil
     }
     return { piece, minU: box[0], minV: box[1], width: box[2] - box[0], height: box[3] - box[1] };
   });
+  const limit = Math.max(SHEET_WIDTH, ...boxes.map(({ width }) => width + 2 * GAP));
   let x = GAP, y = GAP, row = 0, right = 0;
   for (const { piece, minU, minV, width, height } of boxes.sort((a, b) => b.height - a.height)) {
-    if (x > GAP && x + width + GAP > SHEET_WIDTH) {
+    if (x > GAP && x + width + GAP > limit) {
       x = GAP;
       y += row + GAP;
       row = 0;

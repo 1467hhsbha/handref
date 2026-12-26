@@ -225,7 +225,7 @@ export function lowerFigure({ joints, shapes }: LegData, support: number[][] = [
   return build({ ...FEMALE.joints, ...joints, chest: LOWER_SPINE.toArray() }, fittedParts(shapes, RIB_CUT), { arms: false, sleeveRoom: 0, mesh: 'legs', center: CENTERS.lower, support });
 }
 
-/** 上半身人台要穿大衣、羽绒服；全身人台只穿单层的纱，手腕半径 25 mm，再留出两层布的间距 */
+/** 上半身人台要穿大衣、羽绒服；全身人台只穿单层的绸，手腕半径 25 mm，再留出两层布的间距 */
 const SLEEVE_ROOM = { upper: 0.055, full: 0.035 } as const;
 
 /** 下半身人台到肋骨为止的部分，接上躯干与手臂 */

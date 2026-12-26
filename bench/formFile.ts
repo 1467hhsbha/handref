@@ -9,8 +9,8 @@ import { INFLUENCES, LinearBlendSkin } from '../src/torso/skinning';
 import { baseName, createFrames, restFrames, torsoForwardKinematics } from '../src/torso/skeleton';
 import type { SkinnedMeshData } from './human';
 
-/** 显示的网格比拟合的表面往里收这么多（米）：基本形贴不紧的地方也不会穿出衣服。脚露在外面、踩在地上，不收 */
-const INSET = 0.003;
+/** 显示的网格比拟合的表面往里收这么多（米）：基本形贴不紧的地方也不会穿出衣服。脚和手露在外面，不收：手的基本形改为往外包这么多（body.ts） */
+export const INSET = 0.003;
 /** 数据文件中各数的小数位（0.1 毫米） */
 const DIGITS = 4;
 
@@ -40,7 +40,7 @@ class BlobReader {
 
 /**
  * 在所有预设中量一次实际蒙皮后的外露量。固定内收量覆盖不了大腿根等局部曲面，
- * 只在有需要的顶点沿静姿法线进一步内收，保留脚底与人台上沿（top）。
+ * 只在有需要的顶点沿静姿法线进一步内收，保留手、脚与人台上沿（top）。
  */
 export function geometryOf({ positions, normals, index, joints, weights }: SkinnedMeshData, figure: Figure, poses: TorsoAngles[], top: Cut): BufferGeometry {
   const skin = new LinearBlendSkin(restFrames(figure), joints, weights);
@@ -61,9 +61,9 @@ export function geometryOf({ positions, normals, index, joints, weights }: Skinn
   }
   const inset = positions.map((x, k) => {
     const v = Math.floor(k / 3);
-    let foot = 0;
-    for (let n = v * INFLUENCES; n < (v + 1) * INFLUENCES; n++) if (baseName(joints[n]) === 'ankle') foot += weights[n];
-    return x - normals[k] * depth[v] * (1 - foot);
+    let bare = 0;
+    for (let n = v * INFLUENCES; n < (v + 1) * INFLUENCES; n++) if (['ankle', 'wrist'].includes(baseName(joints[n]))) bare += weights[n];
+    return x - normals[k] * depth[v] * (1 - bare);
   });
   // 法线由网页加载时重新计算，不存。
   const geometry = new BufferGeometry();

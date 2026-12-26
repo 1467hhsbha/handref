@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { TORSO_AXIS_Z } from './charts';
-import { BodyShape } from '../torso/bodyShape';
+import { BodyShape, armCones } from '../torso/bodyShape';
 import { vertexNormals } from '../math/normals';
 import { directlyClear } from '../torso/limbRoom';
 import { PELVIS, TORSO_JOINT_COUNT, TORSO_CHILD, copyFrames, createFrames, interpolateFrames, torsoForwardKinematics, type TorsoFrames } from '../torso/skeleton';
@@ -97,7 +97,7 @@ export class ClothSimulation {
     const pinned = openNeck
       ? mesh.pinned.map((fixed, i) => fixed && positions[3 * i + 2] < TORSO_AXIS_Z && Math.abs(positions[3 * i]) <= cell ? 1 : 0)
       : mesh.pinned;
-    this.solver = new ClothSolver(gpu, { ...mesh, collarStart: garment.positions.length / 3, pinned, fabric, open, grounded: mesh.figure.grounded, arms: mesh.figure.arms, layers: mesh.layers, backstop: this.guards.depth });
+    this.solver = new ClothSolver(gpu, { ...mesh, collarStart: garment.positions.length / 3, pinned, fabric, open, grounded: mesh.figure.grounded, limbs: armCones(mesh.figure).length, layers: mesh.layers, backstop: this.guards.depth });
     this.wind = new Wind(fabric.density, mesh.positions.length);
     this.next = createFrames(mesh.figure);
     const { crevice, underfoot } = this.solver;

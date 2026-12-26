@@ -2,6 +2,7 @@ import type { ShirtBlock } from './shirtPattern';
 import type { FabricFinish } from '../render/materials';
 import type { Half, TopFigure, UpperFigure } from '../torso/figures';
 import type { Quilting } from './cut';
+import { CALM, DEFAULT_WIND, type WindState } from './Wind';
 
 /**
  * 各种衣服的版型与面料：唯一数据源。版型决定衣服的网格（pattern.ts），面料决定布料模拟的参数（ClothSolver.ts）
@@ -288,17 +289,20 @@ export interface OpenRobeSpec extends CommonSpec {
   style: 'openRobe';
   /** 打版时双臂侧抬的角度（度） */
   arms: number;
-  /** 衣长：肩线到下摆，前后相同 */
-  length: number;
-  /** 领口的半宽，后领低于肩线多少 */
-  neck: { width: number; drop: number };
-  /** 衣身的半宽：腋下、下摆 */
+  /** 衣长：肩线到下摆 */
+  length: { front: number; back: number };
+  /** 领襟的缝线：在颈侧、前片下摆离前中多远，后领低于肩线多少 */
+  neck: { width: number; hem: number; drop: number };
+  /** 衣身的半宽：腋下、前片下摆 */
   side: { waist: number; hem: number };
-  /** 半个通袖长、袖根与袖口的深度、接袖缝离后中多远 */
-  sleeve: { span: number; root: number; opening: number; join: number };
-  /** 两侧从下摆往上开衩的高度 */
+  /**
+   * 半个通袖长、接袖缝离后中多远；袖底离肩线的深度：袖根、最深处、袖口；
+   * 袖底贴着身侧落到最深处时离后中多远、转角从离它多远处开始修圆
+   */
+  sleeve: { span: number; join: number; root: number; deepest: number; opening: number; corner: number; round: number };
+  /** 两侧从前片下摆往上开衩的高度 */
   slit: number;
-  /** 领襟、袖口缘边的宽度（对折后） */
+  /** 领襟的宽度 */
   band: number;
 }
 
@@ -319,8 +323,17 @@ export interface FabricTuning {
 export const SHARPNESS_RANGE = { min: 0, max: 1 };
 export const STIFFNESS_RANGE = { min: 0.25, max: 4 };
 
+/** 软硬不可调（倍数恒为 1）：大袖衫再软就揉成碎皱，再硬就撑成纸板 */
+export const stiffnessFixed = (kind: GarmentKind): boolean => kind === 'daxiushan';
+
 export function defaultTuning(kind: GarmentKind): FabricTuning {
   return { stiffness: 1, sharpness: FABRICS[kind].sharpness };
+}
+
+/** 下装和大袖衫的下摆、袖子大，默认吹着风；其余上衣无风 */
+export function defaultWind(kind: GarmentKind): WindState {
+  const blown = kind === 'daxiushan' || (KINDS.lower as readonly GarmentKind[]).includes(kind);
+  return { ...(blown ? DEFAULT_WIND : CALM) };
 }
 
 /** 按面板的调节换算出模拟用的面料 */
@@ -338,12 +351,11 @@ export function tunedFabric({ fabric }: GarmentSpec, { stiffness, sharpness }: F
 const yukataCloth: Fabric = { density: 0.11, stretch: { weft: 1600, warp: 2400, shear: 48 }, rigidity: 7.5e-6, sharpness: 0.4, thickness: 0.0035, friction: 0.15, damping: 3 };
 
 /**
- * 大袖衫的罗：绞经的薄丝织物，孔眼稀疏，轻、软而垂。没有找到宋罗的克重和 KES 实测，由府绸推算：
- * 面密度取薄型丝织物常见的约 50 g/m²（府绸的四成），经纬刚度按克重折减。
- * 抗弯随克重的 1 到 3 次方下降（只减纱线密度为 1，连厚度一起减为 3），即 2.9e-6 到 4.3e-7，取两者的几何中值。
- * thickness 是碰撞间距，不随布变薄。
+ * 大袖衫的厚绸：照穿着照里袖子成片垂下、褶子宽而长的样子选的，没有找到实物的克重和 KES 实测。
+ * 面密度取缎、锦一类较厚丝织物常见的约 120 g/m²；抗弯使布自然弯折约 2.4cm。再软，褶子比网格还小，腋下多出的布揉成碎皱；
+ * 再硬一倍，袖子像纸板一样撑开。经纬、剪切刚度和摩擦沿用克重相近的浴衣地。
  */
-const gauze: Fabric = { density: 0.05, stretch: { weft: 640, warp: 960, shear: 58 }, rigidity: 1.1e-6, sharpness: 0.2, thickness: 0.0035, friction: 0.4, damping: 3 };
+const heavySilk: Fabric = { ...yukataCloth, density: 0.12, rigidity: 1.6e-5, sharpness: 0.2 };
 
 /** 面料：同一种衣服不论版型都相同 */
 const FABRICS: Record<GarmentKind, Fabric> = {
@@ -360,7 +372,7 @@ const FABRICS: Record<GarmentKind, Fabric> = {
   // 精纺毛料：沿裤长吸收屈髋时的细褶，横向保留裤管的围度。
   trousers: { density: 0.28, stretch: 1e-7, warpCompression: 12.5, rigidity: 1e-5, sharpness: 0.45, thickness: 0.0025, friction: 0.25, damping: 3 },
   yukata: yukataCloth,
-  daxiushan: gauze,
+  daxiushan: heavySilk,
   // 蹲、跪时大腿把竖向的布挤到腰头下，细皱比网格还密，与西裤一样由经向受压吸收
   yukataSkirt: { ...yukataCloth, stretch: 1e-7, warpCompression: 12.5 },
 };
@@ -592,21 +604,20 @@ const yukata: RobeSpec = {
   quilting: null,
 };
 
-// 福州南宋黄昇墓的广袖袍：衣长 120、通袖 182、袖口 68、腰宽 55、下摆宽 61、缘边 2（cm，平铺）。
-// 袖根深、接袖位置、开衩和领口没有查到实测，按各部位比例定。
+// 照一件前短后长的宋代大袖衫平铺照量得各部位的比例，按前片长 115 cm 换算（见 docs/assets.md）。
 const daxiushan: OpenRobeSpec = {
   figure: 'full',
   half: 'upper',
   style: 'openRobe',
   arms: 84,
-  length: 1.2,
-  neck: { width: 0.085, drop: 0.035 },
-  side: { waist: 0.275, hem: 0.305 },
-  sleeve: { span: 0.91, root: 0.3, opening: 0.68, join: 0.5 },
-  slit: 0.45,
-  band: 0.02,
-  // 罗垂下来的褶宽只有几厘米，格子再大就折不出来，前襟也会硬挺着往前撑
-  cell: 0.014,
+  length: { front: 1.15, back: 1.57 },
+  neck: { width: 0.1, hem: 0.143, drop: 0.069 },
+  side: { waist: 0.252, hem: 0.292 },
+  sleeve: { span: 1.01, join: 0.506, root: 0.356, deepest: 0.722, opening: 0.705, corner: 0.317, round: 0.05 },
+  slit: 0.29,
+  band: 0.089,
+  // 这件衣服的布是衬衫的几倍，默认又吹着风、一直在算：格子再密就卡
+  cell: 0.02,
   fabric: FABRICS.daxiushan,
   quilting: null,
 };

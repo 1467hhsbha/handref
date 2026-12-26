@@ -1,6 +1,6 @@
 import { MathUtils } from 'three';
 import { HALVES, UPPER_FIGURES, type Half } from '../torso/figures';
-import { KINDS, PLEATED_LENGTH, DEFAULT_PLEATED_LENGTH, SHARPNESS_RANGE, SHIRT_BUTTONS, SHIRT_FITS, SLEEVE_LENGTH, STIFFNESS_RANGE, figureFixed, type GarmentKind } from '../garment/garments';
+import { KINDS, PLEATED_LENGTH, DEFAULT_PLEATED_LENGTH, SHARPNESS_RANGE, SHIRT_BUTTONS, SHIRT_FITS, SLEEVE_LENGTH, STIFFNESS_RANGE, figureFixed, stiffnessFixed, type GarmentKind } from '../garment/garments';
 import { ANGLE_LOWER, ANGLE_UPPER, JOINT_DOFS, type DofKind } from '../hand/joints';
 import { POSE_PRESETS } from '../hand/presets';
 import { FINGERS, FINGER_CHAINS, JOINTS, jointIndex, type Finger } from '../hand/skeleton';
@@ -185,7 +185,7 @@ function garmentSection(store: S, actions: PanelActions): HTMLElement {
     ), isShirt),
     showWhen(store, pleatedLength, (s) => s.subject === 'lower' && s.garment.lower.kind === 'pleated'),
     showWhen(store, sleeve, isShirt),
-    stiffness,
+    showWhen(store, stiffness, (s) => s.subject !== 'hands' && !stiffnessFixed(s.garment[s.subject].kind)),
     sharpness,
     button(store, tr((m) => m.garment.redress), () => {
       store.update((s) => (s.garment.held = false));
@@ -196,16 +196,17 @@ function garmentSection(store: S, actions: PanelActions): HTMLElement {
 
 /** 风：风速、吹来的方向；风中的衣服一直在动，定格后停在这一刻，慢慢画 */
 function windSection(store: S, half: Half): HTMLElement {
+  const wind = (s: Readonly<AppState>) => s.garment.wind[s.garment[half].kind];
   const speed = slider(
     store,
     tr((m) => m.wind.speed),
     { ...WIND_SPEED, step: 0.5, format: (v) => `${v.toFixed(1)} m/s`, ends: [tr((m) => m.wind.calm), tr((m) => m.wind.strong)] },
-    { get: (s) => s.garment[half].wind.speed, set: (s, v) => alterGarment(s, (garment) => (garment[half].wind.speed = v)) },
+    { get: (s) => wind(s).speed, set: (s, v) => alterGarment(s, () => (wind(s).speed = v)) },
   );
   const azimuth = segmented(
     store,
     WIND_FROM.map(({ id, azimuth: value }) => ({ value, label: tr((m) => m.wind.from[id]) })),
-    { get: (s) => s.garment[half].wind.azimuth, set: (s, v) => alterGarment(s, (garment) => (garment[half].wind.azimuth = v)) },
+    { get: (s) => wind(s).azimuth, set: (s, v) => alterGarment(s, () => (wind(s).azimuth = v)) },
   );
   const held = toggle(store, tr((m) => m.wind.hold), {
     get: (s) => s.garment.held,
@@ -216,7 +217,7 @@ function windSection(store: S, half: Half): HTMLElement {
   });
   return section(store, 'wind', tr((m) => m.wind.title), [
     speed,
-    showWhen(store, group(row(store, tr((m) => m.wind.direction), azimuth), held), (s) => s.garment[half].wind.speed > 0),
+    showWhen(store, group(row(store, tr((m) => m.wind.direction), azimuth), held), (s) => wind(s).speed > 0),
   ]);
 }
 

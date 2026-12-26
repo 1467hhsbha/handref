@@ -1,10 +1,13 @@
 import { Vector3 } from 'three';
 import { BODY_NECK_CUT, fullFigure, type BodyData, type FittedShape, type LegData } from '../src/torso/figures';
+import { restTorsoAngles } from '../src/torso/joints';
 import legs from '../src/torso/legs.json';
+import { baseName } from '../src/torso/skeleton';
+import { INFLUENCES } from '../src/torso/skinning';
 import { TORSO_PRESETS, torsoAnglesById } from '../src/torso/presets';
 import { bakeBody, type BodyForm } from './bodyMesh';
-import { cone, ellipsoid, fitShapes } from './fit';
-import { geometryOf, reportFit, writeForm } from './formFile';
+import { RADIUS, cone, ellipsoid, fitShapes } from './fit';
+import { INSET, geometryOf, reportFit, writeForm } from './formFile';
 
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
 
@@ -29,6 +32,27 @@ const templates = ({ neck, shoulder, elbow, wrist }: BodyForm['rest']): FittedSh
   ];
 };
 
+const between = (a: Vector3, b: Vector3) => a.clone().lerp(b, 0.5);
+
+/** 手上基本形的最小半径（米）：大袖衫的格子 2 厘米，外接圆半径 1.4 厘米，再细的指尖会从三个布点中间钻出去 */
+const BLUNT = 0.014;
+
+/** 手的基本形：手掌靠食指、靠小指的两半，并在一起的食指与中指、无名指与小指，拇指 */
+const handTemplates = ({ rest: { wrist }, fingers: [thumb, index, middle, ring, little] }: BodyForm): FittedShape[] => {
+  const [front, back] = [between(index.root, middle.root), between(ring.root, little.root)];
+  const spread = front.clone().sub(back).multiplyScalar(0.25);
+  // 拟合时最多缩到初值的 RADIUS[0]：从这个半径开始，就不会细过 BLUNT
+  const finger = BLUNT / RADIUS[0];
+  return [
+    cone('wrist', false, 0.02, wrist.clone().add(spread), front, finger, finger),
+    cone('wrist', false, 0.02, wrist.clone().sub(spread), back, finger, finger),
+    cone('wrist', false, 0.012, front, between(index.tip, middle.tip), finger, finger),
+    cone('wrist', false, 0.012, back, between(ring.tip, little.tip), finger, finger),
+    cone('wrist', false, 0.012, thumb.root, thumb.tip, finger, finger),
+  ];
+};
+/** 手比躯干细小，取样更密（米） */
+const HAND_SAMPLE = 0.006;
 /** 与下半身人台重叠的部分由它的基本形包住，这个高度（米）以上才参与拟合 */
 const FITTED_ABOVE = 1.03;
 
@@ -45,10 +69,16 @@ export async function generateBody(): Promise<void> {
   const at = new Vector3();
   const fits = (i: number) => {
     at.fromArray(form.positions, 3 * i);
-    const forearm = Math.abs(at.x) > Math.abs(elbow.x) && at.y < elbow.y;
-    return forearm ? at.y > wrist.y + 0.005 : at.y > FITTED_ABOVE && at.sub(BODY_NECK_CUT.point).dot(BODY_NECK_CUT.normal) < -0.005;
+    const joint = baseName(form.joints[i * INFLUENCES]);
+    return joint !== 'wrist' && (joint === 'elbow' || at.y > FITTED_ABOVE && at.sub(BODY_NECK_CUT.point).dot(BODY_NECK_CUT.normal) < -0.005);
   };
-  const { shapes, errors } = fitShapes(form, poses, templates(form.rest), figureOf, fits);
-  reportFit('全身', errors(shapes));
+  const trunk = fitShapes(form, poses, templates(form.rest), figureOf, fits);
+  reportFit('躯干与手臂', trunk.errors(trunk.shapes));
+  // 整只手刚性地随手腕，在静止姿态下单独拟合；手上的基本形之外的都不算
+  const handOf = (shapes: FittedShape[]) => fullFigure({ ...(legs as LegData), shapes: [] }, { joints, shapes }, legs.support);
+  const isRightHand = (i: number) => baseName(form.joints[i * INFLUENCES]) === 'wrist' && form.positions[3 * i] < 0;
+  const hand = fitShapes(form, [restTorsoAngles()], handTemplates(form), handOf, isRightHand, { spacing: HAND_SAMPLE, cover: INSET });
+  reportFit('手', hand.errors(hand.shapes));
+  const shapes = [...trunk.shapes, ...hand.shapes];
   await writeForm('body', geometryOf(form, figureOf(shapes), poses, BODY_NECK_CUT), { joints, shapes });
 }

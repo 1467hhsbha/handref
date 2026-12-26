@@ -50,7 +50,11 @@ export function garmentPoints({ figure, p, q }: TorsoFrames, spec: GarmentSpec):
   } else if (spec.style === 'openRobe') {
     const { length, side, sleeve } = spec;
     const [neck, chest] = [figure.rest[torsoJoint('neck')], figure.rest[torsoJoint('chest')]];
-    for (const x of [-side.hem, side.hem]) for (const z of [-side.waist / 2, side.waist / 2]) points.push(new Vector3(x, neck.y - length, chest.z + z));
+    // 后片比人高还长，多出来的一段拖在身后的地上
+    const trail = Math.max(length.back - neck.y, 0);
+    for (const x of [-side.hem, side.hem]) {
+      points.push(new Vector3(x, neck.y - length.front, chest.z + side.waist / 2), new Vector3(x, Math.max(neck.y - length.back, 0), chest.z - side.waist / 2 - trail));
+    }
     for (const hand of SIDES) {
       // 袖口越过手腕后软垂下来：水平方向伸出多出的一截，竖直方向垂下一个袖口的深度，四周留出敞开的宽度
       const [shoulder, elbow, wrist] = limbJoints(figure, hand);

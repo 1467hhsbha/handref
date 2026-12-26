@@ -50,10 +50,10 @@ export function jointShape({ primitives }: Figure, joint: number): JointShape | 
   };
 }
 
-/** 手臂（上臂、前臂的圆锥台；三角肌属于肩）、腿与脚：上衣的版型只在躯干外加放松量，袖子另按成衣尺寸给出 */
+/** 手臂（上臂、前臂的圆锥台与手；三角肌属于肩）、腿与脚：上衣的版型只在躯干外加放松量，袖子另按成衣尺寸给出 */
 const isLimb = ({ joint, shape }: Primitive) => {
   const name = baseName(joint);
-  return name === 'elbow' || (LEG_JOINTS as readonly string[]).includes(name) || (name === 'shoulder' && shape.kind === 'cone');
+  return name === 'elbow' || name === 'wrist' || (LEG_JOINTS as readonly string[]).includes(name) || (name === 'shoulder' && shape.kind === 'cone');
 };
 
 /** 一种体型的各部位 */
@@ -82,16 +82,15 @@ const partsOf = ({ primitives }: Figure, match: (p: Primitive) => boolean): Part
 
 export const bodyParts = perFigure((figure): BodyParts => {
   if (figure.primitives.length > MAX_PARTS) throw new Error('人台的基本形太多');
-  const trunk = partsOf(figure, (p) => !isLimb(p));
+  const all = partsOf(figure, () => true), trunk = partsOf(figure, (p) => !isLimb(p));
   const arm = (side: HandSide) => {
-    const [shoulder, elbow] = armJoints(side);
-    return figure.arms ? partsOf(figure, (p) => p.joint === shoulder || p.joint === elbow) : 0;
+    return figure.arms ? partsOf(figure, (p) => (armJoints(side) as number[]).includes(p.joint)) : 0;
   };
   const leg = (side: HandSide) => partsOf(figure, (p) => (legJoints(side) as number[]).includes(p.joint));
   const presses: Press[] = figure.arms
     ? SIDES.map((side) => {
-        const [shoulder, elbow] = armJoints(side);
-        return { one: partsOf(figure, (p) => p.joint === elbow), other: partsOf(figure, (p) => p.joint !== elbow && p.joint !== shoulder), joined: 0 };
+        const [, elbow, wrist] = armJoints(side);
+        return { one: partsOf(figure, (p) => p.joint === elbow || p.joint === wrist), other: without(all, arm(side)), joined: 0 };
       })
     : [];
   if (figure.grounded) presses.push({ one: leg('right'), other: leg('left'), joined: trunk });
@@ -99,7 +98,7 @@ export const bodyParts = perFigure((figure): BodyParts => {
   return {
     limb: { left: limb('left'), right: limb('right') },
     arm: { left: arm('left'), right: arm('right') },
-    all: partsOf(figure, () => true),
+    all,
     trunk,
     core: partsOf(figure, (p) => JOINT_SIDE[p.joint] === null),
     presses,
@@ -129,7 +128,7 @@ export interface Crevice {
 }
 
 /**
- * 可能互相贴上的两部分：前臂与躯干、另一条手臂（同侧的上臂由 Crevice 处理），两条腿。
+ * 可能互相贴上的两部分：前臂连同手与躯干、另一条手臂（同侧的上臂由 Crevice 处理），两条腿。
  * joined：两部分都长在它上面（骨盆），缝到那里为止
  */
 interface Press {
@@ -138,12 +137,12 @@ interface Press {
   joined: PartSet;
 }
 
-/** 两侧的上臂与前臂（人台没有手，前臂在手腕处以半球收尾）。没有手臂的人台为空 */
-const createLimbs = (figure: Figure): { joint: number; shape: Cone }[] => {
+/** 两侧手臂上的圆台：上臂、前臂与手指。没有手臂的人台为空 */
+export const armCones = perFigure((figure): { joint: number; shape: Cone }[] => {
   if (!figure.arms) return [];
-  const arms = SIDES.flatMap((side) => armJoints(side).slice(0, 2));
+  const arms = SIDES.flatMap(armJoints);
   return figure.primitives.flatMap(({ joint, shape }) => (shape.kind === 'cone' && arms.includes(joint) ? [{ joint, shape }] : []));
-};
+});
 
 /** 缝开始出现、完全张开时关节弯曲的角度（弧度） */
 const CREVICE_START = MathUtils.degToRad(50);
@@ -210,7 +209,6 @@ export class BodyShape {
   /** 各基本形上的点在这一次 setPose 中移动距离的上界（米）；第一次为无穷大 */
   readonly motion: Float64Array;
   readonly crevices: readonly Crevice[];
-  private readonly limbs: ReturnType<typeof createLimbs>;
   /** 小腿和脚。深屈膝时与臀腿分开求表面，避免平滑合并封住两者之间的空隙。 */
   readonly shins: PartSet;
   /** 各部位，供 distance 等只算其中一部分 */
@@ -225,7 +223,6 @@ export class BodyShape {
   ) {
     this.parts = bodyParts(figure);
     this.crevices = createCrevices(figure);
-    this.limbs = createLimbs(figure);
     this.shins = partsOf(figure, (p) => baseName(p.joint) === 'knee' || baseName(p.joint) === 'ankle');
     this.centers = new Float64Array(figure.primitives.length * 3);
     this.motion = new Float64Array(figure.primitives.length).fill(Infinity);
@@ -330,10 +327,10 @@ export class BodyShape {
    * 弯起的手臂收进肘窝里那条缝的宽度：布夹在缝里，按原来的粗细推会和缝相争
    */
   sweptLimbs(): Float32Array<ArrayBuffer> {
-    const { figure, crevices, limbs, last, pose } = this;
+    const { figure, crevices, last, pose } = this, limbs = armCones(figure);
     const out = new Float32Array(limbs.length * 16);
     limbs.forEach(({ joint, shape: { a, b, r1, r2 } }, i) => {
-      const slot = crevices.find(({ root, bend }) => joint === root || joint === bend)!.width;
+      const slot = crevices.find(({ root, bend, end }) => [root, bend, end].includes(joint))!.width;
       const write = (frames: TorsoFrames, end: Vector3, radius: number, o: number) => {
         toWorld(figure, frames, joint, end, center).toArray(out, o);
         out[o + 3] = radius - slot;

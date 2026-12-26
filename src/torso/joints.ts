@@ -37,7 +37,7 @@ const central = (flexion: [number, number], lateral: [number, number]): DofSpec[
  * 各关节的自由度（右侧）。手臂静止时竖直向下：
  *   前抬 = 绕 X 负向（远端朝前），侧抬 = 绕 Z 负向（远端朝人的右侧，即外侧），内旋 = 绕 Y 正向（前面转向身体中线）；
  *   肘弯曲朝前；前臂旋前使掌心转向后方。腿静止时同样竖直向下，髋的写法与肩相同；膝弯曲朝后；勾脚抬起脚尖，再绕脚底法线内收前掌。
- * 手腕、脚尖是末端，颈部随胸廓转动，都没有自由度
+ * 手腕只有全身人台有手，才看得出来；脚尖是末端，颈部随胸廓转动，都没有自由度
  */
 const JOINT_DOF_SPECS: Record<TorsoJointName, DofSpec[]> = {
   // 骨盆相对地面：坐下时往后倾，重心放在一条腿上时向另一侧斜。它是根，不扭转（转的是镜头）
@@ -54,7 +54,11 @@ const JOINT_DOF_SPECS: Record<TorsoJointName, DofSpec[]> = {
     { key: 'flexion', axis: X, sign: -1, range: [0, 150] },
     { key: 'pronation', axis: Y, sign: 1, range: [-80, 90], twist: true },
   ],
-  wrist: [],
+  // 屈伸：正值朝掌心弯，负值朝手背翘；侧偏：正值朝小指一侧
+  wrist: [
+    { key: 'flexion', axis: Z, sign: 1, range: [-75, 80] },
+    { key: 'lateral', axis: X, sign: 1, range: [-20, 40] },
+  ],
   hip: [
     { key: 'forward', axis: X, sign: -1, range: [-35, 125] },
     { key: 'sideways', axis: Z, sign: -1, range: [-30, 70] },

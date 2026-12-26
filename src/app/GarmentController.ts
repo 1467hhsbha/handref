@@ -141,11 +141,11 @@ export class GarmentController {
   sync(s: AppState): void {
     const { fit, sleeve, tuning, fineTuning, held } = s.garment;
     const half = shownHalf(s)!;
-    const { kind, angles, presetId, seat, wind } = s.garment[half];
+    const { kind, angles, presetId, seat } = s.garment[half];
     const upperFigure = figureOf(kind, s.garment.upperFigure);
     this.fixedSeat = presetId ? null : seat;
     this.rate = fineTuning ? EDITING_RATE : PRESET_RATE;
-    this.wind = { ...wind };
+    this.wind = { ...s.garment.wind[kind] };
     if (held && !this.cloth.held) {
       this.model.finishFrame(this.goal.stool);
       if (this.autosave) this.saveDraft();
