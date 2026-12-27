@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ClothRequest, ClothResponse } from '../src/garment/clothProtocol';
 import { defaultTuning } from '../src/garment/garments';
@@ -91,4 +92,15 @@ it('浴衣的布腰带单独成段，从整三角形处开始：起点不是整�
   expect(parts.map(({ material }) => material)).toEqual(['cloth', 'sash']);
   for (const { start, count } of parts) expect([start % 3, count % 3]).toEqual([0, 0]);
   expect(parts[1].start + parts[1].count).toBe(index.length);
+});
+
+it('默认面料的浴衣直接用预先算好的站姿，不再从裁片模拟', async () => {
+  const { instance } = await import('./webgpu');
+  const fetch = vi.fn(async (url: URL) => new Response(readFileSync(url)));
+  vi.stubGlobal('fetch', fetch);
+  const dress = await worker(() => instance.requestAdapter());
+  const result = await dress(1, 'yukata');
+  if (result.type !== 'dressed') throw new Error(JSON.stringify(result));
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(Buffer.from(result.frame.particles.buffer).equals(readFileSync('src/garment/standing/yukata.bin'))).toBe(true);
 });

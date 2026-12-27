@@ -9,6 +9,7 @@ import type { Standing } from './ClothSolver';
 import type { Cut } from './cut';
 import { garmentSpec, sizedGarment, tunedFabric, type GarmentSpec } from './garments';
 import { buildGarment, type GarmentMesh } from './pattern';
+import { bakedStanding } from './standing';
 
 /**
  * 布料模拟的 Worker：生成版型网格（几百毫秒）与每帧的模拟（显卡计算，前后的准备在这里）都不占主线程。
@@ -119,19 +120,21 @@ async function handle(data: ClothRequest): Promise<void> {
     const opened = gpu ?? await openGpu();
     const spec = garmentSpec(data.kind, data.fit, data.upperFigure);
     // 只保留最近一次裁好的裙长、袖长，拖动滑杆不会积累几十份网格。
-    let pattern = patterns.get(spec);
-    if (!pattern || pattern.length !== data.pleatedLength || pattern.sleeve !== data.sleeve) {
-      const { pleatedLength: length, sleeve } = data;
-      pattern = { length, sleeve, mesh: buildGarment(sizedGarment(spec, length, sleeve)) };
-      patterns.set(spec, pattern);
-    }
-    const { mesh, worn } = pattern;
+    const { pleatedLength: length, sleeve } = data;
+    const cached = patterns.get(spec);
+    const last = cached?.length === length && cached.sleeve === sleeve ? cached : undefined;
     const key = JSON.stringify([data.tuning, data.unbuttoned]);
+    // 裁片会占住线程几百毫秒，布形的文件在它之前就开始取。
+    const standing = last?.worn?.key === key ? last.worn.standing : bakedStanding(data);
+    const pattern: Pattern = last ?? { length, sleeve, mesh: buildGarment(sizedGarment(spec, length, sleeve)) };
+    patterns.set(spec, pattern);
+    const { mesh } = pattern;
+    const worn = await standing;
     simulation?.cloth.dispose();
     const cloth = new ClothSimulation(opened, mesh, tunedFabric(spec, data.tuning), data.unbuttoned);
     // 首批物理计算提交后，利用等 GPU 回读的时间整理只依赖版型的显示数据。
     const [restart, garment] = await Promise.all([
-      cloth.prepareStanding(gravity, worn?.key === key ? worn.standing : undefined),
+      cloth.prepareStanding(gravity, worn),
       Promise.resolve().then(() => garmentOf(mesh, cloth)),
     ]);
     if (gpu !== opened) return;
