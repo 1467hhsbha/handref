@@ -22,8 +22,11 @@ export interface TorsoPreset {
   spec: TorsoSpec;
 }
 
-/** 画上衣褶皱常用的姿势：褶皱集中在肘、腋下、肩和腰。角度相对静止姿态（直立、双臂下垂、掌心朝向大腿） */
-const UPPER_PRESETS: readonly TorsoPreset[] = [
+/** 站着时的双腿：略微内旋，脚尖朝外约 4°，脚底仍平踩地面。再往里转就成了内八 */
+const STANDING_LEGS: TorsoSpec['both'] = { hip: { rotation: 2 } };
+
+/** 画上衣褶皱常用的姿势：褶皱集中在肘、腋下、肩和腰，都站着。角度相对静止姿态（直立、双臂下垂、掌心朝向大腿） */
+const UPPER_PRESETS: readonly TorsoPreset[] = ([
   { id: 'stand', spec: { both: { shoulder: { sideways: 8 }, elbow: { flexion: 12, pronation: 15 } } } },
   {
     // 叉腰：肘部向外撑开，上臂内旋使前臂在身体两侧的平面内弯向腰部，手腕后翘并压向小指一侧，手掌贴着腰、指尖朝前
@@ -59,7 +62,7 @@ const UPPER_PRESETS: readonly TorsoPreset[] = [
       left: { shoulder: { forward: -25, sideways: 15 }, elbow: { flexion: 25, pronation: 15 } },
     },
   },
-];
+] as TorsoPreset[]).map(({ id, spec }) => ({ id, spec: { ...spec, both: { ...STANDING_LEGS, ...spec.both } } }));
 
 /**
  * 画裤子、裙子褶皱常用的姿势：褶皱集中在胯、膝窝、裤脚，坐下时裙子铺在腿上、垂过凳边。角度相对静止姿态（直立、两脚平踩）。
@@ -67,18 +70,14 @@ const UPPER_PRESETS: readonly TorsoPreset[] = [
  * 连同脚踩实地面、两腿不相碰，一起求出这里的角度
  */
 const LOWER_PRESETS: readonly TorsoPreset[] = [
-  {
-    // 双腿等量内旋，收拢前掌，脚底仍平踩地面。
-    id: 'upright',
-    spec: { both: { hip: { rotation: 7 } } },
-  },
+  { id: 'upright', spec: { both: STANDING_LEGS } },
   {
     // 侧坐：从 113_15 第 434 帧收拢双膝，膝盖偏右，小腿一起斜向左后方，双脚并拢着地。
     id: 'sit',
     spec: {
       central: { pelvis: { flexion: -10 }, chest: { flexion: 10 } },
       right: { hip: { forward: 72.6, sideways: 9, rotation: -19.5 }, knee: { flexion: 96 }, ankle: { dorsiflexion: 11, rotation: 8.5 } },
-      left: { hip: { forward: 76, sideways: -11, rotation: 18.5 }, knee: { flexion: 97 }, ankle: { dorsiflexion: 10, rotation: 5 } },
+      left: { hip: { forward: 76, sideways: -11.5, rotation: 18.5 }, knee: { flexion: 97 }, ankle: { dorsiflexion: 10, rotation: 5 } },
     },
   },
   {

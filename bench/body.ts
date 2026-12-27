@@ -77,7 +77,7 @@ export async function generateBody(): Promise<void> {
   // 整只手刚性地随手腕，在静止姿态下单独拟合；手上的基本形之外的都不算
   const handOf = (shapes: FittedShape[]) => fullFigure({ ...(legs as LegData), shapes: [] }, { joints, shapes }, legs.support);
   const isRightHand = (i: number) => baseName(form.joints[i * INFLUENCES]) === 'wrist' && form.positions[3 * i] < 0;
-  const hand = fitShapes(form, [restTorsoAngles()], handTemplates(form), handOf, isRightHand, { spacing: HAND_SAMPLE, cover: INSET });
+  const hand = fitShapes(form, [restTorsoAngles()], handTemplates(form), handOf, isRightHand, { spacing: HAND_SAMPLE, cover: () => INSET });
   reportFit('手', hand.errors(hand.shapes));
   const shapes = [...trunk.shapes, ...hand.shapes];
   await writeForm('body', geometryOf(form, figureOf(shapes), poses, BODY_NECK_CUT), { joints, shapes });

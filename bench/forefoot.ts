@@ -3,17 +3,19 @@ import { limbName, torsoJoint } from '../src/torso/skeleton';
 import { INFLUENCES } from '../src/torso/skinning';
 import type { SkinnedMeshData } from './human';
 
-/** 从跖骨处接到圆头。截面按 MakeHuman 静姿前掌的轮廓取样，外侧先收，内侧保留脚尖长度。
+/** 从跖骨处接到圆头，像穿着袜子的脚：内侧是一条直线，外侧顺着脚趾的长短，从小脚趾斜着收向大脚趾，不能前后一样宽。
  * 每行是前后位置、距中线、半宽、底高、顶高（米）。 */
 const SECTIONS = [
-  [0.126, 0.071, 0.046, 0.001, 0.036],
-  [0.143, 0.071, 0.044, 0, 0.030],
-  [0.158, 0.068, 0.041, 0, 0.026],
-  [0.172, 0.064, 0.035, 0.001, 0.024],
-  [0.183, 0.059, 0.026, 0.003, 0.022],
-  [0.190, 0.056, 0.015, 0.006, 0.019],
+  [0.104, 0.06975, 0.04225, 0.001, 0.0415],
+  [0.126, 0.06925, 0.04175, 0, 0.0335],
+  [0.145, 0.06725, 0.03875, 0, 0.028],
+  [0.16, 0.06425, 0.03425, 0.0005, 0.0245],
+  [0.173, 0.0605, 0.028, 0.001, 0.022],
+  [0.183, 0.05675, 0.02075, 0.002, 0.0195],
+  [0.1892, 0.05375, 0.01225, 0.004, 0.0165],
+  [0.1925, 0.0525, 0.005, 0.0065, 0.0135],
 ] as const;
-const CUT_Z = 0.108;
+const CUT_Z = 0.084;
 
 /** 在四边形网格上截取两脚各自的横截面。截面边和前掌共用顶点，随踝转动。 */
 export function roundForefeet(faces: number[][], mesh: Pick<SkinnedMeshData, 'positions' | 'joints' | 'weights'>) {
@@ -31,12 +33,12 @@ export function roundForefeet(faces: number[][], mesh: Pick<SkinnedMeshData, 'po
     // 沿切口的径向映射到各截面的超椭圆，掌底平缓，两侧圆滑。
     const [, mid, radius] = SECTIONS[0];
     const u = (Math.abs(x) - mid) / radius, v = (y - 0.022) / 0.022;
-    const r = (Math.abs(u) ** 3 + Math.abs(v) ** 3) ** (1 / 3);
+    const r = (Math.abs(u) ** 2.5 + Math.abs(v) ** 2.5) ** (1 / 2.5);
     for (const [z, center, width, bottom, top] of SECTIONS) {
       const height = MathUtils.lerp(bottom, top, (1 + v / r) / 2);
       row.push(add(sign * (center + width * u / r), height, z));
     }
-    if (!tips.has(sign)) tips.set(sign, add(sign * 0.055, 0.012, 0.194));
+    if (!tips.has(sign)) tips.set(sign, add(sign * 0.0525, 0.01, 0.1932));
     row.push(tips.get(sign)!);
     edges.set(key, row);
     return row;

@@ -1,11 +1,17 @@
 import { Vector3 } from 'three';
 import { RIB_CUT, lowerFigure, type FittedShape, type LegData } from '../src/torso/figures';
 import type { TorsoAngles } from '../src/torso/joints';
+import { baseName } from '../src/torso/skeleton';
+import { INFLUENCES } from '../src/torso/skinning';
 import { cone, ellipsoid, fitShapes } from './fit';
 import type { LegForm } from './legMesh';
 
 /** 站立时基本形鼓出网格外面的部分加重这么多倍：弯曲姿势里腿根的折缝埋着许多点，会把整圈胯都拉鼓，而站着时布正贴着胯垂下 */
-const STANDING = 3;
+const STANDING = 5;
+
+/** 脚露在外面，显示的网格不往里收（formFile.ts），基本形要包住它：衣摆扫过时脚跟、脚踝不会穿出来（米） */
+const FOOT_COVER = 0.003;
+const isFoot = ({ joints }: LegForm, i: number) => baseName(joints[i * INFLUENCES]) === 'ankle';
 
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
 
@@ -19,13 +25,13 @@ const templates = ({ hip, knee, ankle }: LegForm['rest']): FittedShape[] => {
     ellipsoid('chest', true, 0.06, v(0, 1.22, 0), v(0.13, 0.15, 0.095), true),
     // 臀
     ellipsoid('pelvis', false, 0.04, v(-0.07, 0.88, -0.05), v(0.08, 0.09, 0.08)),
-    // 大腿是一整根圆台：分成两段的话，平滑合并会在接头处鼓出一圈，布搭上去像多了个骨节。大腿根由胯外侧和内后侧两块补足
-    cone('hip', false, 0.03, from(hip, 0.02, -0.1, 0.025), from(knee, 0, 0.02, 0.005), 0.083, 0.052),
+    // 大腿、小腿各是一整根圆台：分成两段的话，平滑合并会在接头处鼓出一圈，布搭上去像多了个骨节。
+    // 大腿的上端埋进胯里，不露出端球；股四头肌、腘绳肌、胯外侧顺着它各补一块，腿肚补一块
+    cone('hip', false, 0.03, from(hip, 0.014, -0.03, 0), from(knee, 0, 0.02, 0.005), 0.08, 0.052),
+    ellipsoid('hip', false, 0.03, from(hip, 0, -0.14, 0.04), v(0.07, 0.17, 0.065)),
+    ellipsoid('hip', false, 0.03, from(hip, 0.01, -0.14, -0.02), v(0.065, 0.17, 0.055)),
     ellipsoid('hip', false, 0.03, from(hip, -0.01, -0.05, 0.01), v(0.055, 0.09, 0.07)),
-    ellipsoid('hip', false, 0.03, from(hip, 0.03, -0.1, -0.02), v(0.06, 0.09, 0.06)),
-    // 膝与小腿、腿肚
-    cone('knee', false, 0.03, from(knee, 0, -0.02, 0), from(knee, 0, -0.2, -0.01), 0.05, 0.045),
-    cone('knee', false, 0.03, from(knee, 0, -0.2, -0.01), from(ankle, 0, 0.02, 0), 0.045, 0.034),
+    cone('knee', false, 0.03, from(knee, 0, -0.02, 0), from(ankle, 0, 0.02, 0), 0.05, 0.034),
     ellipsoid('knee', false, 0.03, from(knee, 0, -0.13, -0.025), v(0.05, 0.1, 0.045)),
     // 脚：脚跟、脚底、脚背、脚掌与脚趾
     ellipsoid('ankle', false, 0.03, v(ankle.x, 0.037, ankle.z - 0.025), v(0.032, 0.037, 0.042)),
@@ -40,7 +46,7 @@ export function fitLegs(form: LegForm, poses: TorsoAngles[]): { data: LegData; e
   const { hip, knee, ankle, toe } = form.rest;
   const joints: LegData['joints'] = { hip: [...hip], knee: [...knee], ankle: [...ankle], toe: [...toe] };
   const layout = templates(form.rest);
-  const { shapes, errors } = fitShapes(form, poses, layout, (shapes) => lowerFigure({ joints, shapes }), (i) => form.positions[3 * i + 1] <= RIB_CUT.point.y - 0.005, { standing: STANDING });
+  const { shapes, errors } = fitShapes(form, poses, layout, (shapes) => lowerFigure({ joints, shapes }), (i) => form.positions[3 * i + 1] <= RIB_CUT.point.y - 0.005, { standing: STANDING, cover: (i) => (isFoot(form, i) ? FOOT_COVER : 0) });
   // 跪坐时脚底朝上，会顶住裙摆。脚部网格没有内收，前掌要包住采样点之间的脚尖。
   // 由模板确定前掌，拟合后的脚跟中心也可能越过踝关节。
   const toes = layout.findIndex(({ joint, kind, numbers }) => joint === 'ankle' && kind === 'ellipsoid' && numbers[2] > ankle.z);

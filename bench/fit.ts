@@ -25,11 +25,11 @@ const OUTSIDE = 5;
 
 /**
  * 用基本形拟合网格：各个姿势下网格（蒙皮后）的顶点都落在基本形合并的表面上。布料的碰撞、衣服的版型用的是这组基本形。
- * layout 为初值；figureOf 由基本形得到人台；fits 选出参与拟合的顶点，spacing 为它们取样的间距，cover 为基本形要包在网格外面多少（米），
+ * layout 为初值；figureOf 由基本形得到人台；fits 选出参与拟合的顶点，spacing 为它们取样的间距，cover 给出各顶点要埋进基本形多深（米），
  * standing 为第一个姿势（站立）里基本形鼓出网格的权重。
  * errors 给出一组基本形在各姿势下，取样点离表面的距离（米，正的在外面），由小到大
  */
-export function fitShapes({ positions, joints, weights }: SkinnedMeshData, poses: TorsoAngles[], layout: FittedShape[], figureOf: (shapes: FittedShape[]) => Figure, fits: (v: number) => boolean, { spacing = SAMPLE, cover = 0, standing = 1 } = {}) {
+export function fitShapes({ positions, joints, weights }: SkinnedMeshData, poses: TorsoAngles[], layout: FittedShape[], figureOf: (shapes: FittedShape[]) => Figure, fits: (v: number) => boolean, { spacing = SAMPLE, cover = (_: number): number => 0, standing = 1 } = {}) {
   const shapesOf = (values: ArrayLike<number>): FittedShape[] => {
     let o = 0;
     return layout.map((shape) => ({ ...shape, numbers: shape.numbers.map(() => values[o++]) }));
@@ -43,6 +43,7 @@ export function fitShapes({ positions, joints, weights }: SkinnedMeshData, poses
     taken.add(cell);
     samples.push(i);
   }
+  const covers = samples.map(cover);
   const start = Float64Array.from(layout.flatMap((shape) => shape.numbers));
   const first = figureOf(shapesOf(start));
   const skin = new LinearBlendSkin(restFrames(first), joints, weights);
@@ -81,7 +82,7 @@ export function fitShapes({ positions, joints, weights }: SkinnedMeshData, poses
       residuals(values, out) {
         distances(shapesOf(values), out);
         for (let k = 0; k < count; k++) {
-          out[k] += cover;
+          out[k] += covers[k % samples.length];
           out[k] *= out[k] > 0 ? OUTSIDE : k < samples.length ? standing : 1;
         }
         // 看不出差别的方向上留在初值附近

@@ -147,8 +147,8 @@ export function smoothForm({ positions, index, joints, weights }: Omit<SkinnedMe
   /** 各点受影响的程度 */
   const share = (v: number): number => {
     const y = positions[3 * v + 1];
-    // 平顺脚背与前掌接缝，在脚底和小腿处渐退，保留承重点。
-    if (y < 0.14) return 0.35 * smoothstep(y, 0, 0.016) * (1 - smoothstep(y, 0.08, 0.14));
+    // 平顺脚背与前掌接缝，在脚底和小腿处渐退，保留承重点；踝骨和脚跟保持原样，磨平了会显得站不稳。
+    if (y < 0.14) return 0.35 * smoothstep(positions[3 * v + 2], 0.02, 0.06) * smoothstep(y, 0, 0.016) * (1 - smoothstep(y, 0.08, 0.14));
     return smoothed.includes(joints[v * INFLUENCES]) ? weights[v * INFLUENCES] : 0;
   };
   const around = Array.from({ length: positions.length / 3 }, () => new Set<number>());
