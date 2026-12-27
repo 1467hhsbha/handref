@@ -28,6 +28,9 @@ export interface Fastener extends ButtonRow {
   buttonEdge: number;
   below: number;
   above: number;
+  /** 扣眼、钉扣点四周的布点，各三行，从下到上。衬布把扣子的拉力摊到这一片 */
+  eyeRows: ButtonRow[];
+  buttonRows: ButtonRow[];
 }
 
 export interface Placket {
@@ -45,9 +48,10 @@ export function assemblePlacket(
     let best = 1;
     const distance = (i: number) => Math.abs(points[rows[i].center].y - y);
     for (let i = 2; i < rows.length - 1; i++) if (distance(i) < distance(best)) best = i;
-    const eye = rows[best], base = inner.buttonRows[best];
+    const eyeRows = rows.slice(best - 1, best + 2), buttonRows = inner.buttonRows.slice(best - 1, best + 2);
+    const [below, eye, above] = eyeRows, base = buttonRows[1];
     return {
-      ...eye, button: base.center, below: rows[best - 1].center, above: rows[best + 1].center,
+      ...eye, button: base.center, below: below.center, above: above.center, eyeRows, buttonRows,
       eyeEdge: outer === left ? eye.minus : eye.plus,
       buttonEdge: inner === left ? base.minus : base.plus,
     };

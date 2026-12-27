@@ -133,7 +133,7 @@ export class ClothSimulation {
   private updateTrims(): void {
     this.collar?.update(this.positions);
     this.lap?.update(this.surface);
-    this.holes?.update(this.surface);
+    this.holes?.update();
   }
 
   /** 把命中点的重心权重沿细分和领面绑定传回求解顶点。褶子两侧空间上很近，不能按距离选点。 */

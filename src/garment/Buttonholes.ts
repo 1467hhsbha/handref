@@ -3,7 +3,7 @@ import { vertexNormals } from '../math/normals';
 import type { ClothSurface } from './ClothSurface';
 import { bindPoint, triangulatePoints } from './panelMesh';
 import type { GarmentMesh } from './pattern';
-import { SHANK_LENGTH, SHANK_RADIUS, SLOT_HALF, SLOT_RADIUS, type Fastener } from './placket';
+import { BUTTON_RADIUS, SHANK_LENGTH, SHANK_RADIUS, SLOT_HALF, SLOT_RADIUS, type Fastener } from './placket';
 
 /** 扣眼的两个半圆端点，尺寸与扣脚碰撞求解一致。 */
 const rim: Vector2[] = [];
@@ -13,6 +13,14 @@ for (const side of [1, -1]) {
     const a = i * Math.PI / 8;
     rim.push(new Vector2(side * SLOT_RADIUS * Math.cos(a), side * (SLOT_HALF + SLOT_RADIUS * Math.sin(a))));
   }
+}
+
+/** 扣眼在纸样上的位置和方向，faces 为它四周开孔前的细分面 */
+interface Seat {
+  faces: number[];
+  center: Vector2;
+  along: Vector2;
+  across: Vector2;
 }
 
 /** 在细分曲面上挖掉每个扣眼中心的一圈三角形，沿孔边重新剖分。中心仍用作求解和定位的参考点。 */
@@ -26,12 +34,13 @@ export class Buttonholes {
   private readonly buttons: Uint32Array;
   private readonly exits: Float32Array;
   private readonly axes: Float32Array;
+  private readonly seats: Seat[] = [];
   private readonly bindings: ReturnType<typeof bindPoint>[] = [];
   private readonly patch: { index: Uint32Array; outer: number[]; positions: Float32Array; normals: Float32Array<ArrayBuffer> };
 
   constructor(
     { buttons, fasteners, cut: coarse }: GarmentMesh,
-    { cut }: ClothSurface,
+    private readonly surface: ClothSurface,
     private readonly open: ReadonlySet<number>,
   ) {
     this.fasteners = fasteners;
@@ -40,6 +49,7 @@ export class Buttonholes {
     this.axes = new Float32Array(buttons.length * 3);
     const rings = new Map([...buttons].map((c) => [c, { edges: new Map<number, number>(), faces: [] as number[] }]));
     const index: number[] = [], uv: number[] = [], source: number[] = [];
+    const { cut } = surface;
     const { index: faces, vertex } = cut;
     const point = (v: number) => new Vector2().fromArray(cut.uv, v * 2);
     // 一个扣眼可能跨过第一圈细分边。沿原网格的对边和细分中点取完整外圈，保留与邻面的共边。
@@ -65,6 +75,7 @@ export class Buttonholes {
       const center = point(c);
       const along = point(vertex.indexOf(fasteners[i].above)).sub(point(vertex.indexOf(fasteners[i].below))).normalize();
       const across = new Vector2(along.y, -along.x);
+      this.seats.push({ faces: patchFaces, center, along, across });
       const hole = rim.map(({ x, y }) => {
         const p = center.clone().addScaledVector(across, x).addScaledVector(along, y);
         // 孔沿落在弯曲的门襟上，沿纸样绑定到开孔前的细分面。刚性的切平面会在领口穿到里襟下。
@@ -108,7 +119,23 @@ export class Buttonholes {
     });
   }
 
-  update({ positions, normals }: ClothSurface): void {
+  /** 扣面搁在扣脚滑到的那处布面上，由扣子边缘下方的四点定位置和朝向。扣眼中心的切平面到了那里会陷进弯曲的布里。 */
+  private rest(i: number, side: number, slide: number, position: Vector3, normal: Vector3): void {
+    const { faces, center, along, across } = this.seats[i];
+    const { positions, cut: { uv, vertex } } = this.surface;
+    const at = (x: number, y: number) => {
+      const p = center.clone().addScaledVector(across, side + x).addScaledVector(along, slide + y);
+      const { a, b, c, wa, wb, wc } = bindPoint(faces, uv, p.x, p.y);
+      const on = (v: number) => new Vector3().fromArray(positions, 3 * vertex[v]);
+      return on(a).multiplyScalar(wa).addScaledVector(on(b), wb).addScaledVector(on(c), wc);
+    };
+    const left = at(-BUTTON_RADIUS, 0), right = at(BUTTON_RADIUS, 0), below = at(0, -BUTTON_RADIUS), above = at(0, BUTTON_RADIUS);
+    position.copy(left).add(right).add(below).add(above).divideScalar(4);
+    normal.crossVectors(right.sub(left), above.sub(below)).normalize();
+  }
+
+  update(): void {
+    const { positions, normals } = this.surface;
     const center = new Vector3(), along = new Vector3(), normal = new Vector3(), across = new Vector3(), p = new Vector3();
     let offset = 0;
     for (const { a, b, c, wa, wb, wc } of this.bindings) {
@@ -130,7 +157,7 @@ export class Buttonholes {
         p.sub(center).projectOnPlane(normal);
         const slide = MathUtils.clamp(p.dot(along), -SLOT_HALF, SLOT_HALF);
         p.addScaledVector(along, -slide).clampLength(0, SLOT_RADIUS - SHANK_RADIUS);
-        p.addScaledVector(along, slide).add(center);
+        this.rest(i, p.dot(across), slide, p, normal);
       }
       p.toArray(this.exits, 3 * i);
       normal.toArray(this.axes, 3 * i);

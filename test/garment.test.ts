@@ -32,7 +32,7 @@ import { approach, nearestClearance } from '../src/torso/limbRoom';
 import { BOARD, FLOOR, STOOL, type Support, standInFront, visibleStoolHeight } from '../src/torso/stool';
 import { PELVIS, SIDES, TORSO_CHILD, TORSO_JOINTS, TORSO_JOINT_COUNT, TORSO_PARENT, limbName, createFrames, interpolateFrames, torsoForwardKinematics, torsoJoint, type TorsoFrames } from '../src/torso/skeleton';
 import { INFLUENCES } from '../src/torso/skinning';
-import { COMPRESSED_GAP, PLACKET_GAP, SHANK_LENGTH, SLOT_HALF, SLOT_RADIUS, SHANK_RADIUS, type Fastener } from '../src/garment/placket';
+import { BUTTON_RADIUS, BUTTON_THICKNESS, COMPRESSED_GAP, PLACKET_GAP, SHANK_LENGTH, SLOT_HALF, SLOT_RADIUS, SHANK_RADIUS, type Fastener } from '../src/garment/placket';
 import { loadTestForm } from './assets';
 import { gpu } from './gpu';
 import { selfCrossings } from './selfIntersection';
@@ -1129,6 +1129,42 @@ describe('上衣的布料模拟', () => {
     }
   }, 30000);
 
+  it.each(UPPER_FIGURES)('修身衬衫解开领口叉腰时，扣子不会把扣眼从门襟里拽出去，也不埋进布里（%s）', async (figure) => {
+    const spec = garmentSpec('shirt', 'slim', figure);
+    const mesh = buildGarment(spec);
+    const cloth = new ClothSimulation(gpu, mesh, spec.fabric, 0b0000001);
+    try {
+      await cloth.prepareStanding(new Vector3(0, -9.8, 0));
+      await simulate(cloth, torsoAnglesById('stand'), [[torsoAnglesById('akimbo'), 5, 230]], 30);
+      const distance = (at: Float32Array, a: number, b: number) =>
+        new Vector3().fromArray(at, 3 * a).distanceTo(new Vector3().fromArray(at, 3 * b));
+      // 扣眼两侧的半幅门襟都接近裁片的宽度：一侧拉长、另一侧压短，就是扣眼被拽向了止口。
+      for (const { center, minus, plus } of mesh.fasteners.slice(1)) {
+        for (const side of [minus, plus]) {
+          const ratio = distance(cloth.positions, center, side) / distance(mesh.positions, center, side);
+          expect(ratio).toBeGreaterThan(0.85);
+          expect(ratio).toBeLessThan(1.35);
+        }
+      }
+      // 扣面搁在布上：扣子周围一圈的布面不能高过扣面，否则扣子就埋进布里。
+      const { positions: fine, cut } = cloth.surface;
+      const exits = new Float32Array(cut.vertex.length * 3), axes = new Float32Array(exits.length);
+      cloth.holes!.placeButtons(exits, axes);
+      const offset = new Vector3();
+      for (const c of mesh.buttons.slice(1)) {
+        const exit = new Vector3().fromArray(exits, 3 * c), axis = new Vector3().fromArray(axes, 3 * c);
+        for (let i = 0; i < fine.length; i += 3) {
+          offset.fromArray(fine, i).sub(exit);
+          const height = offset.dot(axis);
+          if (Math.abs(height) < 0.01 && offset.projectOnPlane(axis).length() < 1.5 * BUTTON_RADIUS) expect(height).toBeLessThan(BUTTON_THICKNESS);
+        }
+      }
+      expect(selfCrossings(cloth.positions, cloth.mesh.index)).toHaveLength(0);
+    } finally {
+      cloth.dispose();
+    }
+  }, 30000);
+
   it('逐颗解扣时只释放选中的扣点，扣面留在里襟，同一纸样重新扣合后恢复连接', async () => {
     const spec = garmentSpec('shirt', 'regular', 'female');
     const mesh = meshOf('shirt');
@@ -1144,8 +1180,8 @@ describe('上衣的布料模拟', () => {
             expect(surface.positions[3 * buttonEdge]).toBeGreaterThan(surface.positions[3 * eyeEdge]);
           }
         }
-        const exits = new Float32Array(surface.cut.vertex.length * 3);
-        holes!.placeButtons(exits, new Float32Array(exits.length));
+        const exits = new Float32Array(surface.cut.vertex.length * 3), axes = new Float32Array(exits.length);
+        holes!.placeButtons(exits, axes);
         const point = (v: number) => new Vector3().fromArray(surface.positions, 3 * v);
         mesh.fasteners.forEach(({ button, center }, i) => {
           const exit = new Vector3().fromArray(exits, 3 * mesh.buttons[i]);
@@ -1155,7 +1191,9 @@ describe('上衣的布料模拟', () => {
             expect(point(button).distanceTo(point(center))).toBeGreaterThan(PLACKET_GAP);
           } else {
             const normal = new Vector3().fromArray(surface.normals, 3 * center);
-            expect(Math.abs(exit.sub(point(center)).dot(normal))).toBeLessThan(1e-6);
+            // 扣面朝外，没有离开扣眼
+            expect(new Vector3().fromArray(axes, 3 * mesh.buttons[i]).dot(normal)).toBeGreaterThan(0.9);
+            expect(exit.distanceTo(point(center))).toBeLessThan(SLOT_HALF + SLOT_RADIUS);
             expect(point(center).sub(point(button)).dot(normal)).toBeLessThan(PLACKET_GAP);
           }
         });
