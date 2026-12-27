@@ -53,9 +53,8 @@ const ARM = 0.055;
 const HEM_HALF: readonly [number, number] = [0.182, 0.132];
 /** 羽根中间捏成并排的几道山褶（三つ山）：山数，捏住后的宽度比例，离正中多远以内被结勒住（比结的半宽略宽），从那里到完全展开的距离（米） */
 const PINCH = { folds: 3, share: 0.5, held: 0.042, reach: 0.075 };
-/** 羽根内外两层在结里隔开的距离，与羽根、结的网格边长（米）：褶一道只有 4 cm 宽 */
+/** 羽根内外两层在结里隔开的距离（米） */
 const BOW_GAP = 0.01;
-const BOW_CELL = 0.011;
 /** 羽根里层离正中多远以内压在帯上（米） */
 const BOW_SEAT = 0.1;
 /** 结：一条手先勒住褶，露出来的一段半宽 rise；离褶的山顶 gap，两侧的边再往褶上收 grip */
@@ -433,7 +432,7 @@ export function draftRobe(spec: RobeSpec, body: BodyShape, frames: TorsoFrames):
     const bowHeld = (a: number) => Math.min(a, total - a) < BOW_SEAT || Math.abs(a - span) < PINCH.held;
     // 面向后背看，环从内层中间出发，绕过一侧到外层，再绕回来
     add({
-      name: 'bow', cell: BOW_CELL, stiffness: OBI_STIFFNESS, pinned: bowHeld,
+      name: 'bow', stiffness: OBI_STIFFNESS, pinned: bowHeld,
       place: (a, v) => {
         const outer = a > span / 2 && a < 1.5 * span;
         const lateral = a <= span / 2 ? a : a < 1.5 * span ? span - a : a - total;
@@ -460,7 +459,7 @@ export function draftRobe(spec: RobeSpec, body: BodyShape, frames: TorsoFrames):
     }));
     const strip = section.getLength();
     add({
-      name: 'knot', cell: BOW_CELL, stiffness: OBI_STIFFNESS, pinned: () => true,
+      name: 'knot', stiffness: OBI_STIFFNESS, pinned: () => true,
       place: (a, v) => {
         const { x: out, y } = section.getPointAt(MathUtils.clamp(v / strip + 0.5, 0, 1));
         const grip = 1 - KNOT.grip * (2 * a / KNOT.width) ** 4 / proud;

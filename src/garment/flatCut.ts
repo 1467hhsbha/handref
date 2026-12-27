@@ -27,8 +27,6 @@ export interface FlatPiece {
   place(u: number, v: number): Vector3;
   /** 系带压住、跟着人台走的点 */
   pinned?(u: number, v: number): boolean;
-  /** 网格边长；不设时与整件衣服相同。小褶密的零件要更细，与别的片缝在一起的不能单设 */
-  cell?: number;
   /** 抗弯刚度相对面料的倍数（衿芯、帯芯），默认 1 */
   stiffness?: number;
 }
@@ -62,7 +60,7 @@ export function stitch(pieces: readonly FlatPiece[], cell: number): Sewn {
   for (const { sides } of pieces) {
     for (const { seam, line } of sides) if (seam) longest.set(seam, Math.max(longest.get(seam) ?? 0, lengthOf(line)));
   }
-  const segments = ({ seam, line }: FlatSide, size: number) => Math.max(1, Math.round((seam ? longest.get(seam)! : lengthOf(line)) / size));
+  const segments = ({ seam, line }: FlatSide) => Math.max(1, Math.round((seam ? longest.get(seam)! : lengthOf(line)) / cell));
 
   // 先给各片的每个点单独编号，再把缝在一起的并成一个
   const spots: Vector3[] = [];
@@ -70,16 +68,15 @@ export function stitch(pieces: readonly FlatPiece[], cell: number): Sewn {
   const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i])));
   const seams = new Map<string, number[]>();
   const drafts = pieces.map((piece) => {
-    const size = piece.cell ?? cell;
     const outline: number[] = [];
     const runs: PanelMesh['outline']['runs'] = [];
     for (const side of piece.sides) {
-      const count = segments(side, size);
+      const count = segments(side);
       runs.push({ start: outline.length / 2, segments: count, stitched: false, lapped: !side.seam, fold: side.hidden ?? false });
       for (const [u, v] of divide(side.line, count).slice(0, -1)) outline.push(u, v);
     }
     const rim = outline.length / 2;
-    const { uv, triangles } = triangulate(outline, size, piece.name);
+    const { uv, triangles } = triangulate(outline, cell, piece.name);
     const base = spots.length;
     for (let i = 0; i < uv.length; i += 2) {
       parent.push(spots.length);

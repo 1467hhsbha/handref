@@ -13,7 +13,7 @@ import { poseArrays, readPose, type ClothShape, type ClothGrab } from './clothPr
 import type { ClothGpu } from './clothGpu';
 import { CollarFit } from './CollarFit';
 import { GRIP_SPEED, stepDuration } from './clothTime';
-import { ClothSolver, GRIP_HEADER_FLOATS } from './ClothSolver';
+import { ClothSolver, GRIP_HEADER_FLOATS, type Standing } from './ClothSolver';
 import { BeltFit } from './BeltFit';
 import { Buttonholes } from './Buttonholes';
 import { ClothSurface } from './ClothSurface';
@@ -162,27 +162,41 @@ export class ClothSimulation {
     return this.solver.positions;
   }
 
+  /** 刚站好时取出，留给下次穿同一件（prepareStanding） */
+  get standing(): Standing {
+    return this.solver.standing;
+  }
+
   /** 衣服当前形状对应的人台姿态 */
   get pose(): TorsoFrames {
     return this.shown.pose;
   }
 
-  /** 从裁片的绑定姿势走到站立，只在换衣时解算一次。切预设时直接还原这件衣服的站姿。 */
-  async prepareStanding(gravity: Vector3): Promise<(seat?: TorsoFrames) => void> {
+  /**
+   * 从裁片的绑定姿势走到站立，只在换衣时解算一次。切预设时直接还原这件衣服的站姿。
+   * worn：同样的裁片、面料和扣子上次站好的布形，给出时不必再走一遍
+   */
+  async prepareStanding(gravity: Vector3, worn?: Standing): Promise<(seat?: TorsoFrames) => void> {
     const { figure } = this.mesh;
     const angles = standingAngles(figure);
     const standing = torsoForwardKinematics(torsoPoseFromAngles(angles, createTorsoPose()), createFrames(figure));
-    this.head(standing);
-    do {
-      await this.advance(gravity, 1 / 60, CALM, null);
-    } while (this.body.travelTo(standing) > BODY_REST);
+    if (worn) {
+      this.solver.adopt(worn, standing.stool);
+      this.pull(standing);
+      await this.solver.locate(this.body);
+    } else {
+      this.head(standing);
+      do {
+        await this.advance(gravity, 1 / 60, CALM, null);
+      } while (this.body.travelTo(standing) > BODY_REST);
+    }
     // 穿衣过程不展示，中间帧只推进物理，站姿到位后再细分并更新配件。
     this.shown.setPose(this.body.pose);
     this.updateSurface();
 
-    const restore = this.solver.saveStanding();
+    const stood = this.solver.standing;
     const restart = (seat?: TorsoFrames) => {
-      restore();
+      this.solver.adopt(stood, standing.stool);
       if (!seat) return this.resetPose(standing);
       // 平移整套站姿，保留站立时的褶子，避免凳子从裙子内部穿入。
       const start = copyFrames(standing, createFrames(figure));

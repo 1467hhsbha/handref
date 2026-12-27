@@ -1728,6 +1728,25 @@ describe('平裁的衣服', () => {
     }
   }, 60000);
 
+  // 网格比布层间距容得下的还细时，同一层布的邻居会互相推，蝴蝶结原地抖个不停，衣服停不下来，每帧还要多查几次碰撞
+  it('站着不动时，蝴蝶结随衣身一起静下来', async () => {
+    const mesh = meshOf('yukata'), cloth = new ClothSimulation(gpu, mesh, robe.fabric);
+    try {
+      (await cloth.prepareStanding(new Vector3(0, -9.8, 0)))();
+      await simulate(cloth, standingAngles(mesh.figure), [[standingAngles(mesh.figure), 5, 60]], 60);
+      const sash = new Set(mesh.index.subarray(3 * mesh.panel.indexOf(mesh.sash!)));
+      let fastest = 0;
+      for (let i = 0; i < 10; i++) {
+        const before = cloth.positions.slice();
+        await cloth.step(new Vector3(0, -9.8, 0), 1 / 60);
+        for (const v of sash) fastest = Math.max(fastest, 60 * Math.hypot(...[0, 1, 2].map((k) => cloth.positions[3 * v + k] - before[3 * v + k])));
+      }
+      expect(fastest).toBeLessThan(0.1);
+    } finally {
+      cloth.dispose();
+    }
+  });
+
   // 前面叠着两层布，跪下时一起压在小腿下面：离地留的空隙只够一层对折，布就会穿过自己
   it.each([30, 60])('下裳跪坐时，压在腿下的两层前襟不穿过自己（每秒 %i 帧）', async (fps) => {
     const cloth = new ClothSimulation(gpu, meshOf('yukataSkirt'), wrap.fabric);
@@ -1918,6 +1937,26 @@ describe('服装预设起步和布料拉扯', () => {
       cloth.dispose();
     }
   }, 60000);
+
+  it('再穿同一件时沿用上次站好的布形，之后的运动与重新穿一遍完全相同', async () => {
+    const spec = specOf('shirt'), mesh = meshOf('shirt'), gravity = new Vector3(0, -9.8, 0);
+    const pose = framesOf(torsoAnglesById('akimbo'), mesh.figure);
+    // 解开的门襟在站好时还没有拨完，拨到第几步也要接上
+    const first = new ClothSimulation(gpu, mesh, spec.fabric, 0b11);
+    const again = new ClothSimulation(gpu, mesh, spec.fabric, 0b11);
+    try {
+      await first.prepareStanding(gravity);
+      await again.prepareStanding(gravity, first.standing);
+      for (const cloth of [first, again]) {
+        cloth.head(pose);
+        for (let i = 0; i < 20; i++) await cloth.step(gravity, 1 / 60);
+      }
+      expect(again.positions).toEqual(first.positions);
+    } finally {
+      first.dispose();
+      again.dispose();
+    }
+  });
 
   it('旧西裤存档换到布点减半的网格上，布不被扯长，新模拟可直接恢复，再迁移一遍不改动', async () => {
     const spec = garmentSpec('trousers', 'regular', 'female'), mesh = meshOf('trousers');
