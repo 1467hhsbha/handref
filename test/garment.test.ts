@@ -32,7 +32,7 @@ import { approach, nearestClearance } from '../src/torso/limbRoom';
 import { BOARD, FLOOR, STOOL, type Support, standInFront, visibleStoolHeight } from '../src/torso/stool';
 import { PELVIS, SIDES, TORSO_CHILD, TORSO_JOINTS, TORSO_JOINT_COUNT, TORSO_PARENT, limbName, createFrames, interpolateFrames, torsoForwardKinematics, torsoJoint, type TorsoFrames } from '../src/torso/skeleton';
 import { INFLUENCES } from '../src/torso/skinning';
-import { COMPRESSED_GAP, PLACKET_GAP, SHANK_LENGTH, SLOT_HALF, SLOT_RADIUS, SHANK_RADIUS, type Fastener } from '../src/garment/placket';
+import { BUTTON_RADIUS, BUTTON_THICKNESS, COMPRESSED_GAP, PLACKET_GAP, SHANK_LENGTH, SLOT_HALF, SLOT_RADIUS, SHANK_RADIUS, type Fastener } from '../src/garment/placket';
 import { loadTestForm } from './assets';
 import { gpu } from './gpu';
 import { selfCrossings } from './selfIntersection';
@@ -1129,6 +1129,42 @@ describe('上衣的布料模拟', () => {
     }
   }, 30000);
 
+  it.each(UPPER_FIGURES)('修身衬衫解开领口叉腰时，扣子不会把扣眼从门襟里拽出去，也不埋进布里（%s）', async (figure) => {
+    const spec = garmentSpec('shirt', 'slim', figure);
+    const mesh = buildGarment(spec);
+    const cloth = new ClothSimulation(gpu, mesh, spec.fabric, 0b0000001);
+    try {
+      await cloth.prepareStanding(new Vector3(0, -9.8, 0));
+      await simulate(cloth, torsoAnglesById('stand'), [[torsoAnglesById('akimbo'), 5, 230]], 30);
+      const distance = (at: Float32Array, a: number, b: number) =>
+        new Vector3().fromArray(at, 3 * a).distanceTo(new Vector3().fromArray(at, 3 * b));
+      // 扣眼两侧的半幅门襟都接近裁片的宽度：一侧拉长、另一侧压短，就是扣眼被拽向了止口。
+      for (const { center, minus, plus } of mesh.fasteners.slice(1)) {
+        for (const side of [minus, plus]) {
+          const ratio = distance(cloth.positions, center, side) / distance(mesh.positions, center, side);
+          expect(ratio).toBeGreaterThan(0.85);
+          expect(ratio).toBeLessThan(1.35);
+        }
+      }
+      // 扣面搁在布上：扣子周围一圈的布面不能高过扣面，否则扣子就埋进布里。
+      const { positions: fine, cut } = cloth.surface;
+      const exits = new Float32Array(cut.vertex.length * 3), axes = new Float32Array(exits.length);
+      cloth.holes!.placeButtons(exits, axes);
+      const offset = new Vector3();
+      for (const c of mesh.buttons.slice(1)) {
+        const exit = new Vector3().fromArray(exits, 3 * c), axis = new Vector3().fromArray(axes, 3 * c);
+        for (let i = 0; i < fine.length; i += 3) {
+          offset.fromArray(fine, i).sub(exit);
+          const height = offset.dot(axis);
+          if (Math.abs(height) < 0.01 && offset.projectOnPlane(axis).length() < 1.5 * BUTTON_RADIUS) expect(height).toBeLessThan(BUTTON_THICKNESS);
+        }
+      }
+      expect(selfCrossings(cloth.positions, cloth.mesh.index)).toHaveLength(0);
+    } finally {
+      cloth.dispose();
+    }
+  }, 30000);
+
   it('逐颗解扣时只释放选中的扣点，扣面留在里襟，同一纸样重新扣合后恢复连接', async () => {
     const spec = garmentSpec('shirt', 'regular', 'female');
     const mesh = meshOf('shirt');
@@ -1144,8 +1180,8 @@ describe('上衣的布料模拟', () => {
             expect(surface.positions[3 * buttonEdge]).toBeGreaterThan(surface.positions[3 * eyeEdge]);
           }
         }
-        const exits = new Float32Array(surface.cut.vertex.length * 3);
-        holes!.placeButtons(exits, new Float32Array(exits.length));
+        const exits = new Float32Array(surface.cut.vertex.length * 3), axes = new Float32Array(exits.length);
+        holes!.placeButtons(exits, axes);
         const point = (v: number) => new Vector3().fromArray(surface.positions, 3 * v);
         mesh.fasteners.forEach(({ button, center }, i) => {
           const exit = new Vector3().fromArray(exits, 3 * mesh.buttons[i]);
@@ -1155,7 +1191,9 @@ describe('上衣的布料模拟', () => {
             expect(point(button).distanceTo(point(center))).toBeGreaterThan(PLACKET_GAP);
           } else {
             const normal = new Vector3().fromArray(surface.normals, 3 * center);
-            expect(Math.abs(exit.sub(point(center)).dot(normal))).toBeLessThan(1e-6);
+            // 扣面朝外，没有离开扣眼
+            expect(new Vector3().fromArray(axes, 3 * mesh.buttons[i]).dot(normal)).toBeGreaterThan(0.9);
+            expect(exit.distanceTo(point(center))).toBeLessThan(SLOT_HALF + SLOT_RADIUS);
             expect(point(center).sub(point(button)).dot(normal)).toBeLessThan(PLACKET_GAP);
           }
         });
@@ -1728,6 +1766,25 @@ describe('平裁的衣服', () => {
     }
   }, 60000);
 
+  // 网格比布层间距容得下的还细时，同一层布的邻居会互相推，蝴蝶结原地抖个不停，衣服停不下来，每帧还要多查几次碰撞
+  it('站着不动时，蝴蝶结随衣身一起静下来', async () => {
+    const mesh = meshOf('yukata'), cloth = new ClothSimulation(gpu, mesh, robe.fabric);
+    try {
+      (await cloth.prepareStanding(new Vector3(0, -9.8, 0)))();
+      await simulate(cloth, standingAngles(mesh.figure), [[standingAngles(mesh.figure), 5, 60]], 60);
+      const sash = new Set(mesh.index.subarray(3 * mesh.panel.indexOf(mesh.sash!)));
+      let fastest = 0;
+      for (let i = 0; i < 10; i++) {
+        const before = cloth.positions.slice();
+        await cloth.step(new Vector3(0, -9.8, 0), 1 / 60);
+        for (const v of sash) fastest = Math.max(fastest, 60 * Math.hypot(...[0, 1, 2].map((k) => cloth.positions[3 * v + k] - before[3 * v + k])));
+      }
+      expect(fastest).toBeLessThan(0.1);
+    } finally {
+      cloth.dispose();
+    }
+  });
+
   // 前面叠着两层布，跪下时一起压在小腿下面：离地留的空隙只够一层对折，布就会穿过自己
   it.each([30, 60])('下裳跪坐时，压在腿下的两层前襟不穿过自己（每秒 %i 帧）', async (fps) => {
     const cloth = new ClothSimulation(gpu, meshOf('yukataSkirt'), wrap.fabric);
@@ -1920,6 +1977,26 @@ describe('服装预设起步和布料拉扯', () => {
       cloth.dispose();
     }
   }, 60000);
+
+  it('再穿同一件时沿用上次站好的布形，之后的运动与重新穿一遍完全相同', async () => {
+    const spec = specOf('shirt'), mesh = meshOf('shirt'), gravity = new Vector3(0, -9.8, 0);
+    const pose = framesOf(torsoAnglesById('akimbo'), mesh.figure);
+    // 解开的门襟在站好时还没有拨完，拨到第几步也要接上
+    const first = new ClothSimulation(gpu, mesh, spec.fabric, 0b11);
+    const again = new ClothSimulation(gpu, mesh, spec.fabric, 0b11);
+    try {
+      await first.prepareStanding(gravity);
+      await again.prepareStanding(gravity, first.standing);
+      for (const cloth of [first, again]) {
+        cloth.head(pose);
+        for (let i = 0; i < 20; i++) await cloth.step(gravity, 1 / 60);
+      }
+      expect(again.positions).toEqual(first.positions);
+    } finally {
+      first.dispose();
+      again.dispose();
+    }
+  });
 
   it.each([['pleated', null], ['pleated', 60], ['skirt', null], ['trousers', null]] as const)('旧人台上的下装存档换到现在的网格上，布不被扯长，新模拟可直接恢复，再迁移一遍不改动（%s，裙长 %s）', async (kind, pleatedLength) => {
     const spec = sizedGarment(garmentSpec(kind, 'regular', 'female'), pleatedLength), mesh = buildGarment(spec);

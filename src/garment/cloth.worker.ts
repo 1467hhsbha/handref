@@ -5,6 +5,7 @@ import { INFLUENCES } from '../torso/skinning';
 import { ClothGpu, GpuOpenError } from './clothGpu';
 import { FABRIC_ID, readPose, type ClothFailure, type ClothRequest, type ClothResponse, type DressedFrame, type DressedGarment, type GarmentPart } from './clothProtocol';
 import { ClothSimulation } from './ClothSimulation';
+import type { Standing } from './ClothSolver';
 import type { Cut } from './cut';
 import { garmentSpec, sizedGarment, tunedFabric, type GarmentSpec } from './garments';
 import { buildGarment, type GarmentMesh } from './pattern';
@@ -15,8 +16,16 @@ import { buildGarment, type GarmentMesh } from './pattern';
  * 结果比画面晚几帧、动作快时还会落后更多，主线程按两个姿态之差把衣服带到当前的姿态（DressedForm）。
  */
 
-/** 版型网格按规格缓存：换回穿过的衣服、版型不必重新生成 */
-const patterns = new Map<GarmentSpec, { length: number | null; sleeve: number; mesh: GarmentMesh }>();
+interface Pattern {
+  length: number | null;
+  sleeve: number;
+  mesh: GarmentMesh;
+  /** 最近一次站好的布形，key 为当时的面料与解开的扣子 */
+  worn?: { key: string; standing: Standing };
+}
+
+/** 版型网格按规格缓存：换回穿过的衣服、版型不必重新生成，面料、扣子没变时也不必重新站好 */
+const patterns = new Map<GarmentSpec, Pattern>();
 const gravity = new Vector3(0, -9.8, 0);
 let simulation: { id: number; cloth: ClothSimulation; restart: (seat?: TorsoFrames) => void } | null = null;
 /** 第一次穿衣服时打开；设备丢失后重新打开 */
@@ -116,15 +125,17 @@ async function handle(data: ClothRequest): Promise<void> {
       pattern = { length, sleeve, mesh: buildGarment(sizedGarment(spec, length, sleeve)) };
       patterns.set(spec, pattern);
     }
-    const { mesh } = pattern;
+    const { mesh, worn } = pattern;
+    const key = JSON.stringify([data.tuning, data.unbuttoned]);
     simulation?.cloth.dispose();
     const cloth = new ClothSimulation(opened, mesh, tunedFabric(spec, data.tuning), data.unbuttoned);
     // 首批物理计算提交后，利用等 GPU 回读的时间整理只依赖版型的显示数据。
     const [restart, garment] = await Promise.all([
-      cloth.prepareStanding(gravity),
+      cloth.prepareStanding(gravity, worn?.key === key ? worn.standing : undefined),
       Promise.resolve().then(() => garmentOf(mesh, cloth)),
     ]);
     if (gpu !== opened) return;
+    pattern.worn = { key, standing: cloth.standing };
     simulation = { id: data.id, cloth, restart };
     const { frame, transfer } = frameOf(cloth);
     const restored = data.restore && await cloth.restore(data.restore) ? frameOf(cloth) : undefined;

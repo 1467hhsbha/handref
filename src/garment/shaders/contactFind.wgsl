@@ -236,6 +236,9 @@ fn findCrossings(@builtin(global_invocation_id) id: vec3u) {
   }
 }
 
+/** 四个点都固定的一对谁也推不动谁（扎紧的腰带和压在下面的布），登记了只会白算 */
+fn immovable(c: vec4u) -> bool { return x[c.x].w + x[c.y].w + x[c.z].w + x[c.w].w == 0.0; }
+
 fn add(c: vec4u, kind: u32) {
   if (tangled(c.x) && tangled(c.y) && tangled(c.z) && tangled(c.w)) { return; }
   let at = atomicAdd(&counts.contacts, 1u);
@@ -257,7 +260,7 @@ fn findFaceContacts(@builtin(global_invocation_id) id: vec3u) {
       let item = grid.entries[items.start + n].item;
       if (!near(own, balls[item], margin, cell, params.faceCell)) { continue; }
       let f = faces[item].xyz;
-      if (any(f == vec3u(p))) { continue; }
+      if (any(f == vec3u(p)) || immovable(vec4u(p, f))) { continue; }
       let reach = margin + max(apart(p, f.x), max(apart(p, f.y), apart(p, f.z)));
       if (triangleDistance(x[p].xyz, x[f.x].xyz, x[f.y].xyz, x[f.z].xyz) <= reach) { add(vec4u(p, f), 0u); }
     }
@@ -283,7 +286,7 @@ fn findEdgeContacts(@builtin(global_invocation_id) id: vec3u) {
       let item = grid.entries[items.start + n].item;
       if ((k == 13u && item <= i) || !near(own, balls[item], margin, cell, params.edgeCell)) { continue; }
       let f = edges[item];
-      if (any(f == e.xx) || any(f == e.yy)) { continue; }
+      if (any(f == e.xx) || any(f == e.yy) || immovable(vec4u(e, f))) { continue; }
       let reach = margin + max(max(apart(e.x, f.x), apart(e.x, f.y)), max(apart(e.y, f.x), apart(e.y, f.y)));
       // 两条边的先后固定按序号，与从哪一侧找到无关
       let pair = select(vec4u(f, e), vec4u(e, f), i < item);

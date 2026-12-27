@@ -119,6 +119,12 @@ export interface ClothInput extends ClothPattern {
   backstop: Float32Array;
 }
 
+/** 穿好站定时的布形，以及门襟已经拨开到第几步 */
+export interface Standing {
+  positions: Float32Array;
+  releaseStep: number;
+}
+
 /**
  * 布料模拟：扩展的基于位置的动力学（XPBD），在显卡上做小步长迭代（着色器见 shaders/）。
  *   - 机织布（weave.wgsl）：每个三角形按纸样经纬联合求解两个拉伸和剪切，每子步正反各扫两遍。
@@ -234,26 +240,16 @@ export class ClothSolver {
     return 0.5 * this.selfDistance * duration / SUBSTEP;
   }
 
-  /** 穿好衣服时只保存一次站姿。显存中的第四分量是逆质量，随位置原样保留。 */
-  saveStanding(): () => void {
-    const { device, buffers: { x, previous, velocity }, releaseStep, stool } = this;
-    const positions = this.positions.slice();
-    const standing = this.buffer(x.size);
-    const encoder = device.createCommandEncoder();
-    encoder.copyBufferToBuffer(x, 0, standing, 0, x.size);
-    device.queue.submit([encoder.finish()]);
-    return () => {
-      this.discard();
-      this.positions.set(positions);
-      this.velocity.fill(0);
-      this.releaseStep = releaseStep;
-      this.stool = stool;
-      const reset = device.createCommandEncoder();
-      reset.copyBufferToBuffer(standing, 0, x, 0, x.size);
-      reset.copyBufferToBuffer(standing, 0, previous, 0, x.size);
-      reset.clearBuffer(velocity);
-      device.queue.submit([reset.finish()]);
-    };
+  /** 当前的布形，可以交给同样裁片、面料的另一次穿衣，见 adopt */
+  get standing(): Standing {
+    return { positions: this.positions.slice(), releaseStep: this.releaseStep };
+  }
+
+  /** 从已经站好的布形开始，速度为零 */
+  adopt({ positions, releaseStep }: Standing, stool: number): void {
+    this.positions.set(positions);
+    this.releaseStep = releaseStep;
+    this.reset(stool);
   }
 
   /** 重新铺布时沿用裁片、质量和约束，清掉旧姿势的速度和接触。 */
@@ -780,15 +776,15 @@ export class ClothSolver {
       merge: bind('mergeStretch', mirrored),
     } : null;
     const transport = perGroup('transport', edges.groups, edgeRanges, { value: buffers.led });
-    // 每颗扣子独占一组顶点，孔沿随外片转动。不把扣脚当成三角网格边。
+    // 每颗扣子独占两片门襟上各三行顶点，孔沿随外片转动。不把扣脚当成三角网格边。
     const fasteners = all.filter((f) => !open.has(f.button));
     let buttons: { kernel: BoundKernel; count: number } | null = null;
     if (fasteners.length) {
-      const ids = new Uint32Array(fasteners.length * 8);
+      const ids = new Uint32Array(fasteners.length * 20);
       const sizes = new Float32Array(ids.buffer);
-      fasteners.forEach(({ button, center, minus, plus, below, above }, i) => {
-        ids.set([button, center, minus, plus, below, above], 8 * i);
-        sizes.set([SLOT_HALF, SLOT_RADIUS - SHANK_RADIUS], 8 * i + 6);
+      fasteners.forEach(({ eyeRows, buttonRows }, i) => {
+        ids.set([...eyeRows, ...buttonRows].flatMap(({ center, minus, plus }) => [center, minus, plus]), 20 * i);
+        sizes.set([SLOT_HALF, SLOT_RADIUS - SHANK_RADIUS], 20 * i + 18);
       });
       buttons = { kernel: bind('solveButtons', { closures: this.buffer(ids) }), count: fasteners.length };
     }
