@@ -6,7 +6,7 @@ import { DressedForm, type GarmentMaterials } from '../garment/DressedForm';
 import { applyRecord, clothNames, readCloth, writeCloth, type ArchiveAction, type ArchiveStatus, type ClothRecord } from '../garment/clothArchive';
 import type { ClothFailure, ClothShape, DressedFrame, DressedGarment, DressOptions } from '../garment/clothProtocol';
 import { SLEEVE_LENGTH, figureOf, garmentSpec, sizedGarment, type GarmentKind, type GarmentSpec } from '../garment/garments';
-import { standingAngles } from '../torso/presets';
+import { standingAngles } from '../garment/poses';
 import { CALM, type WindState } from '../garment/Wind';
 import { shownHalf, type AppState, type Store } from '../state';
 import type { Seat } from '../torso/stool';
@@ -341,8 +341,7 @@ export class GarmentController {
 
   private startStanding(): void {
     this.drag.release();
-    const { figure } = this.frames;
-    const angles = standingAngles(figure);
+    const angles = standingAngles(this.worn!.kind);
     for (const pose of [this.led, this.current]) torsoPoseFromAngles(angles, pose);
     torsoForwardKinematics(this.current, this.frames);
   }

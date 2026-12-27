@@ -9,14 +9,15 @@ import { SIDES, articulate, createFrames, interpolateFrames, limbName, torsoJoin
 
 // 上装通过前臂中轴（有手的连同各指的中轴）检查袖子所需空间。下装直接检查腿脚网格的表面间距。
 const FOREARM = [0, 0.25, 0.5, 0.75, 1] as const;
-/** 前臂与手的中轴上要检查的点：所在关节、离关节的静止偏移，与离身体至少多远。手指比手腕细，隔着同样厚的袖子可以离身体更近 */
+/** 手露在袖子外面，手的表面与身体之间只隔着身上的衣服：离身体至少这么远（米） */
+const HAND_ROOM = 0.01;
+/** 前臂与手的中轴上要检查的点：所在关节、离关节的静止偏移，离身体、离另一只手臂至少多远。两只手可以相贴 */
 const armSamples = perFigure((figure) => SIDES.map((side) => {
   const [, bend, end] = limbJoints(figure, side);
-  const forearm = FOREARM.map((t) => ({ joint: bend, offset: figure.offsets[end].clone().multiplyScalar(t), room: figure.sleeveRoom }));
-  const wrist = armCones(figure).find(({ joint }) => joint === bend)!.shape.r2;
+  const forearm = FOREARM.map((t) => ({ joint: bend, offset: figure.offsets[end].clone().multiplyScalar(t), room: figure.sleeveRoom, apart: figure.sleeveRoom }));
   // 手上各段的根部紧挨着手腕，只查远端
   const hand = armCones(figure).filter(({ joint }) => joint === end)
-    .map(({ shape: { b, r2 } }) => ({ joint: end, offset: b.clone().sub(figure.rest[end]), room: figure.sleeveRoom - wrist + r2 }));
+    .map(({ shape: { b, r2 } }) => ({ joint: end, offset: b.clone().sub(figure.rest[end]), room: HAND_ROOM + r2, apart: r2 }));
   return [...forearm, ...hand];
 }));
 export const roomSamples = (figure: Figure) => (figure.arms ? armSamples(figure)[0].length : LEG_SAMPLES) * SIDES.length;
@@ -38,10 +39,10 @@ export function limbClearance(frames: TorsoFrames, out: Float64Array): Float64Ar
   const { all, limb } = body.parts;
   let n = 0;
   SIDES.forEach((side, arm) => {
-    const others = without(all, limb[side]);
-    for (const { joint, offset, room } of armSamples(figure)[arm]) {
+    const other = limb[SIDES[1 - arm]], trunk = without(without(all, limb[side]), other);
+    for (const { joint, offset, room, apart } of armSamples(figure)[arm]) {
       at.copy(offset).applyQuaternion(q[joint]).add(p[joint]);
-      out[n++] = body.distance(at.x, at.y, at.z, others) - room;
+      out[n++] = Math.min(body.distance(at.x, at.y, at.z, trunk) - room, body.distance(at.x, at.y, at.z, other) - apart);
     }
   });
   return out;

@@ -362,7 +362,7 @@ fn followDrag(@builtin(global_invocation_id) id: vec3u) {
   led[i] = vec4f(select(base, displacement, x[i].w > 0.0), 0.0);
 }
 
-/** 圆台陷进三角形最深的一处：在圆台轴线上的位置、在三角形中的重心坐标、两处相连的向量、深度 */
+/** 圆台把三角形往外推：推在三角形的哪一处（重心坐标）、朝哪边、多深 */
 struct Press {
   weight: vec3f,
   away: vec3f,
@@ -377,8 +377,46 @@ fn deeper(best: Press, a: vec4f, b: vec4f, s: f32, weight: vec3f, p: vec3f, q: v
   return best;
 }
 
+/** 圆台陷进三角形最深的一处。最近处在轴线的一端、三角形的一个角，或两者的公垂线上 */
+fn sinkIn(a: vec4f, b: vec4f, p: vec3f, q: vec3f, r: vec3f) -> Press {
+  var press: Press;
+  press = deeper(press, a, b, 0.0, nearestOnTriangle(a.xyz, p, q, r), p, q, r);
+  press = deeper(press, a, b, 1.0, nearestOnTriangle(b.xyz, p, q, r), p, q, r);
+  let corners = array<vec3f, 3>(p, q, r);
+  for (var k = 0u; k < 3u; k++) {
+    var corner = vec3f(0.0);
+    corner[k] = 1.0;
+    press = deeper(press, a, b, nearestOnSegment(corners[k], a.xyz, b.xyz), corner, p, q, r);
+    let next = (k + 1u) % 3u;
+    let edge = edgeGap(a.xyz, b.xyz, corners[k], corners[next], true);
+    if (!edge.valid) { continue; }
+    var along = vec3f(0.0);
+    along[k] = -edge.weight.z;
+    along[next] = -edge.weight.w;
+    press = deeper(press, a, b, edge.weight.y, along, p, q, r);
+  }
+  return press;
+}
+
+/**
+ * 圆台的轴线已经穿过三角形：离轴线的方向时左时右，照它推不出来。圆台只有远端是空的，布从那一头退出去，
+ * 每次最多退一个半径。没有穿过时深度为 0
+ */
+fn slipOff(a: vec4f, b: vec4f, p: vec3f, q: vec3f, r: vec3f) -> Press {
+  var none: Press;
+  let normal = cross(q - p, r - p);
+  let near = dot(a.xyz - p, normal);
+  let far = dot(b.xyz - p, normal);
+  if (near * far >= 0.0) { return none; }
+  let hit = mix(a.xyz, b.xyz, near / (near - far));
+  let area = dot(normal, normal);
+  let weight = vec3f(dot(cross(r - q, hit - q), normal), dot(cross(p - r, hit - r), normal), dot(cross(q - p, hit - p), normal)) / area;
+  if (any(weight < vec3f(0.0))) { return none; }
+  return Press(weight, b.xyz - a.xyz, b.w);
+}
+
 // 手臂推开布的三角形。人台平时只与布点接触（motion.wgsl）；宽大的袖子被风绷开、或被手腕顶住时，手臂会从几个布点之间钻出去。
-// 布点已隔开一个布厚，这里只要求三角形不陷进手臂。最近处在轴线的一端、三角形的一个角，或两者的公垂线上
+// 布点已隔开一个布厚，这里只要求三角形不陷进手臂
 @compute @workgroup_size(GROUP_SIZE)
 fn pushLimbs(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= params.faceCount) { return; }
@@ -393,22 +431,8 @@ fn pushLimbs(@builtin(global_invocation_id) id: vec3u) {
     let a = mix(limbs[i].A, limbs[i].toA, t);
     let b = mix(limbs[i].B, limbs[i].toB, t);
     if (pointSegmentDistance(p, a.xyz, b.xyz) > max(a.w, b.w) + size) { continue; }
-    var press: Press;
-    press = deeper(press, a, b, 0.0, nearestOnTriangle(a.xyz, p, q, r), p, q, r);
-    press = deeper(press, a, b, 1.0, nearestOnTriangle(b.xyz, p, q, r), p, q, r);
-    let corners = array<vec3f, 3>(p, q, r);
-    for (var k = 0u; k < 3u; k++) {
-      var corner = vec3f(0.0);
-      corner[k] = 1.0;
-      press = deeper(press, a, b, nearestOnSegment(corners[k], a.xyz, b.xyz), corner, p, q, r);
-      let next = (k + 1u) % 3u;
-      let edge = edgeGap(a.xyz, b.xyz, corners[k], corners[next], true);
-      if (!edge.valid) { continue; }
-      var along = vec3f(0.0);
-      along[k] = -edge.weight.z;
-      along[next] = -edge.weight.w;
-      press = deeper(press, a, b, edge.weight.y, along, p, q, r);
-    }
+    var press = slipOff(a, b, p, q, r);
+    if (press.depth == 0.0) { press = sinkIn(a, b, p, q, r); }
     let gap = length(press.away);
     let total = dot(w, press.weight * press.weight);
     if (press.depth <= 0.0 || gap < 1e-9 || total == 0.0) { continue; }

@@ -1,7 +1,8 @@
 import { Vector3, type BufferGeometry } from 'three';
 import { ConvexHull } from 'three/addons/math/ConvexHull.js';
 import { RIB_CUT, lowerFigure, type Figure } from '../src/torso/figures';
-import { TORSO_PRESETS, torsoAnglesById, torsoAnglesFromSpec } from '../src/torso/presets';
+import { GARMENT_POSES } from '../src/garment/poses';
+import { torsoAnglesById, torsoAnglesFromSpec } from '../src/torso/presets';
 import { INFLUENCES, LinearBlendSkin } from '../src/torso/skinning';
 import { createTorsoPose, torsoPoseFromAngles, type TorsoAngles } from '../src/torso/joints';
 import { SIDES, limbName, torsoJoint, createFrames, restFrames, torsoForwardKinematics } from '../src/torso/skeleton';
@@ -14,7 +15,7 @@ import { bakeLegs } from './legMesh';
  * src/torso/legs.json 为关节位置与拟合网格的基本形（figures.ts）。拟合时照顾到全部预设姿势，改了预设要重新生成
  */
 export async function generateLegs(): Promise<void> {
-  const poses = TORSO_PRESETS.lower.map(({ id }) => torsoAnglesById(id));
+  const poses = GARMENT_POSES.pleated.map(torsoAnglesById);
   const form = bakeLegs();
   // 大腿根的碰撞形需要覆盖手动微调到的深屈髋。用屈膝到底、骨盆少后倾的姿态拟合，
   // 显示网格和脚底支撑点仍按实际预设取样。
@@ -26,7 +27,7 @@ export async function generateLegs(): Promise<void> {
       ankle: { dorsiflexion: 35 },
     },
   });
-  const samples = TORSO_PRESETS.lower.map(({ id }, index) => id === 'squat' ? folded : poses[index]);
+  const samples = GARMENT_POSES.pleated.map((id, index) => id === 'squat' ? folded : poses[index]);
   const { data, errors } = fitLegs(form, samples);
   reportFit('腿', errors);
   const figure = lowerFigure(data);

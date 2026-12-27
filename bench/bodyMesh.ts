@@ -5,14 +5,13 @@ import { SIDES, limbName, torsoJoint } from '../src/torso/skeleton';
 import { INFLUENCES } from '../src/torso/skinning';
 import { roundForefeet } from './forefoot';
 import { about, bendSpine, cutForm, loadHuman, moveBoth, poseHuman, sideOf, smoothForm, standLegs, type SkinnedMeshData } from './human';
-import { relaxHands } from './handPose';
 import { legJoint } from './legMesh';
+import { shapeMittens, type Knuckles } from './mitten';
 
 /** 右侧（及中线）各关节的静止位置。腿与下半身人台相同 */
 export interface BodyForm extends SkinnedMeshData {
   rest: Record<'chest' | 'neck' | 'shoulder' | 'elbow' | 'wrist', Vector3>;
-  /** 右手各指的指根与指尖，拇指在前 */
-  fingers: { root: Vector3; tip: Vector3 }[];
+  knuckles: Knuckles;
 }
 
 /** 头不要：只取这个高度以下（米），多留一些由颈部的切面切掉 */
@@ -39,7 +38,6 @@ function bodyJoint(bone: string): number {
 /** 全身人台的网格：双臂垂下、双腿站立，颈部平切 */
 export function bakeBody(): BodyForm {
   const human = loadHuman();
-  relaxHands(human);
   const { moves, rest: legs } = standLegs(human);
   const { marker } = human;
   const [shoulder, elbow, wrist] = [marker('upperarm01.R', 'head'), marker('lowerarm01.R', 'head'), marker('wrist.R', 'head')];
@@ -56,16 +54,19 @@ export function bakeBody(): BodyForm {
   moveBoth(moves, 'elbow', fore);
   moveBoth(moves, 'wrist', fore);
   const rest = { chest: marker('spine03', 'head'), neck: marker('neck01', 'head'), shoulder, elbow: hung, wrist: wrist.applyMatrix4(fore) };
-  const fingers = [1, 2, 3, 4, 5].map((n) => ({ root: marker(`finger${n}-1.R`, 'head').applyMatrix4(fore), tip: marker(`finger${n}-3.R`, 'tail').applyMatrix4(fore) }));
+  const knuckle = (finger: number) => marker(`finger${finger}-1.R`, 'head').applyMatrix4(fore);
+  const knuckles: Knuckles = { wrist: rest.wrist, index: knuckle(2), middle: knuckle(3), little: knuckle(5) };
 
-  const { faces, ...posed } = poseHuman(human, bodyJoint, moves, [...Object.values(legs), ...Object.values(rest), ...fingers.flatMap(({ root, tip }) => [root, tip])]);
-  const mesh = roundForefeet(faces.filter((face) => face.every((v) => posed.positions[v * 3 + 1] < TOP)), posed);
-  smoothForm(mesh, [torsoJoint('pelvis'), ...SIDES.flatMap((side) => [torsoJoint(limbName('shoulder', side)), torsoJoint(limbName('elbow', side))])], SMOOTH_TOP);
+  const { faces, ...posed } = poseHuman(human, bodyJoint, moves, new Set([...Object.values(legs), ...Object.values(rest), ...Object.values(knuckles)]));
+  const feet = roundForefeet(faces.filter((face) => face.every((v) => posed.positions[v * 3 + 1] < TOP)), posed);
+  // 先连手腕一起磨平再接手：切口从平顺的手腕上取
+  smoothForm(feet, [torsoJoint('pelvis'), ...SIDES.flatMap((side) => [torsoJoint(limbName('shoulder', side)), torsoJoint(limbName('elbow', side)), torsoJoint(limbName('wrist', side))])], SMOOTH_TOP);
+  const mesh = shapeMittens(Array.from({ length: feet.index.length / 3 }, (_, t) => [...feet.index.subarray(3 * t, 3 * t + 3)]), feet, knuckles);
   roundBust(mesh);
   closeThighs(mesh);
   const form = cutForm(mesh, BODY_NECK_CUT, torsoJoint('pelvis'));
   bendSpine(form);
-  return { ...form, rest, fingers };
+  return { ...form, rest, knuckles };
 }
 
 /** 人台的胸部是一整片圆顺的弧面。用胸点外圈拟合的二次曲面替换中间，去掉尖点 */

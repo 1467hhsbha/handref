@@ -11,7 +11,7 @@ import { CENTRAL_JOINTS, JOINT_SIDE, SIDES, TORSO_JOINTS, TORSO_PARENT, limbName
  * 形体由若干基本形（椭球、圆锥台）平滑合并而成，每个基本形刚性跟随一根骨骼。只写右侧，左侧沿 X 镜像。
  * 上半身人台（穿上衣）的基本形写在这里，在大腿根处平切，颈部顶端平切（没有头）；
  * 下半身人台（穿裤子、裙子）有腿和脚，在肋骨下平切，形体与腿部关节按真实人体的网格得到（legs.json）；
- * 全身人台（穿从肩垂到小腿的长衣）与它取自同一个人体，腿就是它的腿，躯干和手臂在 body.json 中。
+ * 全身人台（穿从肩垂到脚踝的长衣）与它取自同一个人体，腿就是它的腿，躯干和手臂在 body.json 中。
  */
 export const UPPER_FIGURES = ['male', 'female'] as const;
 /** 上衣可以选的体型 */
@@ -225,8 +225,8 @@ export function lowerFigure({ joints, shapes }: LegData, support: number[][] = [
   return build({ ...FEMALE.joints, ...joints, chest: LOWER_SPINE.toArray() }, fittedParts(shapes, RIB_CUT), { arms: false, sleeveRoom: 0, mesh: 'legs', center: CENTERS.lower, support });
 }
 
-/** 上半身人台要穿大衣、羽绒服；全身人台只穿单层的绸，手腕半径 25 mm，再留出两层布的间距 */
-const SLEEVE_ROOM = { upper: 0.055, full: 0.035 } as const;
+/** 上半身人台要穿大衣、羽绒服；全身人台穿单层的绸和棉布，手腕半径 25 mm，再留出浴衣的帯和两层袖子的间距 */
+const SLEEVE_ROOM = { upper: 0.055, full: 0.045 } as const;
 
 /** 下半身人台到肋骨为止的部分，接上躯干与手臂 */
 export function fullFigure(legs: LegData, { joints, shapes }: BodyData, support: number[][] = []): Figure {

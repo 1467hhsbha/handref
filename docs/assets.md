@@ -42,7 +42,7 @@ To regenerate the mannequins after changing a preset, copy these files from Make
 | `data/rigs/` | `default.mhskel`, `default_weights.mhw` |
 | `data/targets/macrodetails/` | `caucasian-female-young.target`, `asian-female-young.target`, `african-female-young.target`, `universal-female-young-averagemuscle-minweight.target` |
 
-The full-body mannequin worn by the daxiushan uses the same mesh and rig, cut at the neck. It keeps the mesh's own hands; [handPose.ts](../bench/handPose.ts) turns the spread fingers together at their knuckles, and the hand moves as one piece at the wrist. [bodyMesh.ts](../bench/bodyMesh.ts) lowers the arms, smooths the torso and bust into a dress form, and tapers the gap between the thighs. [body.ts](../bench/body.ts) fits the torso, arms and hands; the legs reuse the lower-body collision geometry.
+The full-body mannequin worn by the daxiushan uses the same mesh and rig, cut at the neck. Its hands are generalized like the feet: [mitten.ts](../bench/mitten.ts) cuts the mesh at the wrist and lofts the palm and four closed fingers as one block with a separate thumb, slightly smaller than the mesh's own hand. The hand moves as one piece at the wrist. [bodyMesh.ts](../bench/bodyMesh.ts) lowers the arms, smooths the torso and bust into a dress form, and tapers the gap between the thighs. [body.ts](../bench/body.ts) fits the torso, arms and hands; the legs reuse the lower-body collision geometry.
 
 Run `npm run fit-forms` at the repository root. It overwrites [legs.glb](../public/models/legs.glb), [legs.json](../src/torso/legs.json), [body.glb](../public/models/body.glb), and [body.json](../src/torso/body.json). Review the outputs together and run `npm run test:cloth`.
 
@@ -52,6 +52,8 @@ Lower-body poses draw on the [CMU Motion Capture Database](https://mocap.cs.cmu.
 
 The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
 
+The zuoyi bow follows written descriptions of the gesture: [The Paper](https://www.thepaper.cn/newsDetail_forward_26735360) for closed fingers, palms turned inward, rounded arms, and a slight forward lean, and [NTDTV](https://www.ntdtv.com/gb/2019/01/19/a102492659.html) for the right hand on the outside for women. Sources disagree on which hand goes outside; the mannequin follows the women's form.
+
 ## Trouser patterns
 
 The [trouser draft](../src/garment/draftTrousers.ts) uses waist, hip, crotch, knee, and hem construction lines from [Wuyi University’s womenswear pattern design material](https://www.wyu.edu.cn/__local/8/FF/74/C701B2F537C2470ABF93ED9154E_BCE00015_49D3E1.pdf#page=20). [FreeSewing Titan 4.10.2](https://www.npmjs.com/package/@freesewing/titan/v/4.10.2) and [Charlie](https://freesewing.eu/docs/designs/charlie/options/) informed the front and back crotch measurements and panel widths around the crease.
@@ -60,15 +62,15 @@ Cross-sections of Margaret Toigo’s [MakeHuman Suits 01](https://static.makehum
 
 ## Yukata patterns
 
-HandRef draws a two-piece (二部式) women’s yukata. The [upper piece](../src/garment/robe.ts) and [wrapped skirt](../src/garment/wrapSkirt.ts) convert published measurements to the mannequins’ own hip, sleeve, and torso lengths. No pattern diagram is reproduced.
+HandRef draws two yukata. The [full-length women’s yukata](../src/garment/robe.ts) is cut in one length from shoulder to hem, slightly longer than the mannequin is tall, and the extra length is [folded over at the waist](../src/garment/kitsuke.ts) as an ohashori under the obi. The separate [wrapped skirt](../src/garment/wrapSkirt.ts) is the lower half of a two-piece (二部式) set, for the seated and kneeling poses of the lower-body mannequin. Published measurements are converted to the mannequins’ own hip, sleeve, and torso lengths. No pattern diagram is reproduced.
 
 - [Wayo Women’s University](https://wayo.repo.nii.ac.jp/records/852) supplied the proportional formulas for panel widths, sleeve length, armhole, underarm opening, neckline, overlap, and collar width. [Aichi University of Education](https://aue.repo.nii.ac.jp/record/3357/files/kenkyukasei39114.pdf) and [Yokohama National University](https://kimono-bunka.ynu.ac.jp/nuikata_en/01/07.html) were used to check the construction.
-- [Mizuno Senkojo](https://hanten.jp/home/goods/nibushikikimono/size/), [KeiMade](https://keimade.com/two-piece-kimono-jp/), and [JP3213789U](https://patents.google.com/patent/JP3213789U/en) informed the two-piece division, skirt length, raised front waist, and shorter under layer.
+- [Mizuno Senkojo](https://hanten.jp/home/goods/nibushikikimono/size/), [KeiMade](https://keimade.com/two-piece-kimono-jp/), and [JP3213789U](https://patents.google.com/patent/JP3213789U/en) informed the wrapped skirt’s length, raised front waist, and shorter under layer.
 - [Kitsuke School](https://kitsuke-school.jp/basic/1547) and [Kitsuke Tokyo](https://kitsuke-tokyo.info/column/half-width-obi) informed the half-width obi and the pleats of the bow.
 - Fabric weight comes from a [535–550 g cotton bolt](https://nuitori.com/koubai-4296). Bending stiffness falls within the [KES measurements for plain-weave cotton](https://core.ac.uk/download/pdf/229215627.pdf).
 - Shear stiffness is the mean of the used cotton bedsheets in a [Sugiyama Jogakuen KES study](https://sugiyama-sotsuten.com/wp/wp-content/uploads/2022/02/56ba9945bd8a8fda00be874f833ec01e.pdf), read from its chart. Friction follows the [Aichi Center for Industry and Science Technology](https://www.aichi-inst.jp/other/up_docs/no260_04.pdf) KES value for standard cotton cloth, 0.159.
 
-The size of the pre-tied bow, the side seam curve of the skirt, and the depth of the side tucks have no published source. They are fitted to the mannequins.
+The size of the pre-tied bow, the depth of the ohashori, the lift of the front hem corners, the side seam curve of the skirt, and the depth of the side tucks have no published source. They are fitted to the mannequins.
 
 ## Daxiushan pattern
 

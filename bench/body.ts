@@ -4,9 +4,11 @@ import { restTorsoAngles } from '../src/torso/joints';
 import legs from '../src/torso/legs.json';
 import { baseName } from '../src/torso/skeleton';
 import { INFLUENCES } from '../src/torso/skinning';
-import { TORSO_PRESETS, torsoAnglesById } from '../src/torso/presets';
+import { GARMENT_POSES } from '../src/garment/poses';
+import { torsoAnglesById } from '../src/torso/presets';
 import { bakeBody, type BodyForm } from './bodyMesh';
 import { RADIUS, cone, ellipsoid, fitShapes } from './fit';
+import { handFrame } from './mitten';
 import { INSET, geometryOf, reportFit, writeForm } from './formFile';
 
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
@@ -32,23 +34,20 @@ const templates = ({ neck, shoulder, elbow, wrist }: BodyForm['rest']): FittedSh
   ];
 };
 
-const between = (a: Vector3, b: Vector3) => a.clone().lerp(b, 0.5);
-
 /** 手上基本形的最小半径（米）：大袖衫的格子 2 厘米，外接圆半径 1.4 厘米，再细的指尖会从三个布点中间钻出去 */
 const BLUNT = 0.014;
 
-/** 手的基本形：手掌靠食指、靠小指的两半，并在一起的食指与中指、无名指与小指，拇指 */
-const handTemplates = ({ rest: { wrist }, fingers: [thumb, index, middle, ring, little] }: BodyForm): FittedShape[] => {
-  const [front, back] = [between(index.root, middle.root), between(ring.root, little.root)];
-  const spread = front.clone().sub(back).multiplyScalar(0.25);
+/** 手的基本形：手掌与并拢的四指各分成靠食指、靠小指的两半，拇指 */
+const handTemplates = ({ knuckles }: BodyForm): FittedShape[] => {
+  const { on } = handFrame(knuckles);
   // 拟合时最多缩到初值的 RADIUS[0]：从这个半径开始，就不会细过 BLUNT
   const finger = BLUNT / RADIUS[0];
   return [
-    cone('wrist', false, 0.02, wrist.clone().add(spread), front, finger, finger),
-    cone('wrist', false, 0.02, wrist.clone().sub(spread), back, finger, finger),
-    cone('wrist', false, 0.012, front, between(index.tip, middle.tip), finger, finger),
-    cone('wrist', false, 0.012, back, between(ring.tip, little.tip), finger, finger),
-    cone('wrist', false, 0.012, thumb.root, thumb.tip, finger, finger),
+    cone('wrist', false, 0.02, on(0, 0.01, 0), on(0.088, 0.011, -0.007), finger, finger),
+    cone('wrist', false, 0.02, on(0, -0.01, 0), on(0.081, -0.023, -0.007), finger, finger),
+    cone('wrist', false, 0.012, on(0.088, 0.011, -0.007), on(0.148, 0.009, -0.034), finger, finger),
+    cone('wrist', false, 0.012, on(0.081, -0.023, -0.007), on(0.131, -0.0165, -0.03), finger, finger),
+    cone('wrist', false, 0.012, on(0.036, 0.0215, -0.0115), on(0.105, 0.045, -0.0125), finger, finger),
   ];
 };
 /** 手比躯干细小，取样更密（米） */
@@ -61,7 +60,7 @@ const FITTED_ABOVE = 1.03;
  * src/torso/body.json 为躯干、手臂的关节与基本形。腿的基本形取自 legs.json，要先生成它
  */
 export async function generateBody(): Promise<void> {
-  const poses = TORSO_PRESETS.upper.map(({ id }) => torsoAnglesById(id));
+  const poses = [...new Set([...GARMENT_POSES.yukata, ...GARMENT_POSES.daxiushan])].map(torsoAnglesById);
   const form = bakeBody();
   const { chest, neck, shoulder, elbow, wrist } = form.rest;
   const joints: BodyData['joints'] = { chest: [...chest], neck: [...neck], shoulder: [...shoulder], elbow: [...elbow], wrist: [...wrist] };

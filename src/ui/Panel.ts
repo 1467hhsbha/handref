@@ -25,7 +25,7 @@ import {
   type AppState,
 } from '../state';
 import { TORSO_LOWER, TORSO_UPPER, jointDofs } from '../torso/joints';
-import { TORSO_PRESETS } from '../torso/presets';
+import { GARMENT_POSES } from '../garment/poses';
 import { ARM_JOINTS, LEG_JOINTS, SIDES as TORSO_SIDES, limbName, baseName, torsoJoint } from '../torso/skeleton';
 import { button, chips, choices, foldout, group, h, row, section, segmented, showWhen, slider, swatches, text, toggle, watch, type Binding, type Label } from './controls';
 import { lightBox } from './LightBox';
@@ -255,13 +255,18 @@ function torsoPoseSection(store: S, half: Half): HTMLElement {
   const editing: Binding<AppState, number | null> = { get: (s) => s.garment[half].editing, set: (s, joint) => (s.garment[half].editing = joint) };
   const editor = group(h('p', { class: 'hint' }, text(store, tr((m) => m.garment.fineTuneHint[half]))), ...jointEditor(store, editing, groups));
   return section(store, 'pose', tr((m) => m.garment.pose), [
-    chips(
+    // 每组姿势一排按钮，换到能摆另一组姿势的衣服时跟着换
+    ...[...new Set(KINDS[half].map((kind) => GARMENT_POSES[kind]))].map((poses) => showWhen(
       store,
-      TORSO_PRESETS[half].map((p) => ({ value: p.id, label: tr((m) => m.garment.presets[p.id]) })),
-      (s, id) => s.garment[half].presetId === id,
-      (s, id) => applyTorsoPreset(s, half, id),
-      3,
-    ),
+      chips(
+        store,
+        poses.map((value) => ({ value, label: tr((m) => m.garment.presets[value]) })),
+        (s, id) => s.garment[half].presetId === id,
+        (s, id) => applyTorsoPreset(s, half, id),
+        3,
+      ),
+      (s) => GARMENT_POSES[s.garment[half].kind] === poses,
+    )),
     showWhen(store, editor, (s) => s.garment.fineTuning),
   ]);
 }

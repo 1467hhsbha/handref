@@ -7,7 +7,7 @@ import { garmentSpec, sizedGarment } from '../src/garment/garments';
 import { buildGarment } from '../src/garment/pattern';
 import { BodyShape } from '../src/torso/bodyShape';
 import { createTorsoPose, torsoPoseFromAngles } from '../src/torso/joints';
-import { standingAngles, torsoAnglesById } from '../src/torso/presets';
+import { torsoAnglesById } from '../src/torso/presets';
 import { createFrames, torsoForwardKinematics } from '../src/torso/skeleton';
 import common from '../src/garment/shaders/common.wgsl?raw';
 import { selfCrossings } from './selfIntersection';
@@ -60,10 +60,10 @@ describe('显卡上的人台距离场', () => {
   }
 
   it.each([['trousers', 'squat'], ['trousers', 'seiza'], ['shirt', 'akimbo'], ['daxiushan', 'akimbo+squat']] as const)('与 CPU 的人台一致，含关节的缝和帧初、帧末的姿态（%s %s）', async (kind, pose) => {
-    const { figure } = meshOf(kind);
+    const { figure, stand } = meshOf(kind);
     // 全身人台的姿势由上身、下身两个预设相加：手肘、膝窝同时弯起
     const anglesOf = (id: string) => id.split('+').map(torsoAnglesById).reduce((a, b) => a.map((v, i) => v + b[i]));
-    const frames = (id: string) => torsoForwardKinematics(torsoPoseFromAngles(id === 'stand' ? standingAngles(figure) : anglesOf(id), createTorsoPose()), createFrames(figure));
+    const frames = (id: string) => torsoForwardKinematics(torsoPoseFromAngles(id === 'stand' ? stand : anglesOf(id), createTorsoPose()), createFrames(figure));
     const crevice = 0.005, underfoot = 0.012, from = frames('stand'), to = frames(pose);
     const field = new BodyField(figure, crevice, underfoot);
     field.move(new BodyShape(figure, crevice, underfoot).setPose(from).setPose(to), 0);

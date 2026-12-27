@@ -149,8 +149,13 @@ export function smoothForm({ positions, index, joints, weights }: Omit<SkinnedMe
     const y = positions[3 * v + 1];
     // 平顺脚背与前掌接缝，在脚底和小腿处渐退，保留承重点；踝骨和脚跟保持原样，磨平了会显得站不稳。
     if (y < 0.14) return 0.35 * smoothstep(positions[3 * v + 2], 0.02, 0.06) * smoothstep(y, 0, 0.016) * (1 - smoothstep(y, 0.08, 0.14));
-    return smoothed.includes(joints[v * INFLUENCES]) ? weights[v * INFLUENCES] : 0;
+    return y <= top && smoothed.includes(joints[v * INFLUENCES]) ? weights[v * INFLUENCES] : 0;
   };
+  smoothMesh({ positions, index }, share);
+}
+
+/** 用 Taubin 就地平滑网格，不缩小体积。share 为各点受影响的程度（0–1） */
+export function smoothMesh({ positions, index }: Pick<SkinnedMeshData, 'positions' | 'index'>, share: (v: number) => number): void {
   const around = Array.from({ length: positions.length / 3 }, () => new Set<number>());
   for (let t = 0; t < index.length; t += 3) {
     for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) {
@@ -161,7 +166,7 @@ export function smoothForm({ positions, index, joints, weights }: Omit<SkinnedMe
   for (let round = 0; round < SMOOTHING.rounds * 2; round++) {
     const before = positions.slice(), step = SMOOTHING.steps[round % 2];
     around.forEach((ring, v) => {
-      if (ring.size === 0 || positions[v * 3 + 1] > top) return;
+      if (ring.size === 0) return;
       for (let k = 0; k < 3; k++) {
         const mean = [...ring].reduce((sum, u) => sum + before[u * 3 + k], 0) / ring.size;
         positions[v * 3 + k] += (mean - before[v * 3 + k]) * step * share(v);

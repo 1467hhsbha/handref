@@ -35,7 +35,7 @@ export function garmentPoints({ figure, p, q }: TorsoFrames, spec: GarmentSpec):
   if (spec.style === 'robe') {
     // 袖兜从小臂垂下，羽根在背后伸出腰外。两者都大过人台的轮廓
     const { sleeve: { drop }, waist: { half: [width, depth], z }, obi, hem } = spec;
-    for (const x of [-width, width]) for (const y of [obi.top, hem]) for (const back of [depth, obi.bow.width]) {
+    for (const x of [-width, width]) for (const y of [obi.top, hem.height]) for (const back of [depth, obi.bow.width]) {
       points.push(new Vector3(x, y, z - back), new Vector3(x, y, z + depth));
     }
     for (const side of SIDES) {

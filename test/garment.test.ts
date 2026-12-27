@@ -21,9 +21,10 @@ import { PATTERN_ANGLES, buildGarment, patternFrames, type GarmentMesh } from '.
 import { BodyShape } from '../src/torso/bodyShape';
 import { FABRIC_ID, poseArrays, readPose } from '../src/garment/clothProtocol';
 import { bindForm, buildDressForm, PosedForm } from '../src/torso/dressForm';
-import { FIGURES, RIB_CUT, HALVES, UPPER_FIGURES, figureFor, type Figure, type Half } from '../src/torso/figures';
+import { FIGURES, RIB_CUT, UPPER_FIGURES, figureFor, type Figure } from '../src/torso/figures';
 import { jointDofs, TORSO_DOFS, TORSO_LOWER, TORSO_UPPER, createTorsoPose, restTorsoAngles, torsoPoseFromAngles, type TorsoAngles, type TorsoDofKey } from '../src/torso/joints';
-import { FIRST_PRESET, presetSeat, standingAngles, TORSO_PRESETS, torsoAnglesById, torsoAnglesFromSpec } from '../src/torso/presets';
+import { GARMENT_POSES, standingAngles } from '../src/garment/poses';
+import { presetSeat, torsoAnglesById, torsoAnglesFromSpec } from '../src/torso/presets';
 import { dofArc, draggedPoint, handleAxes, ringThrough, slideAlong } from '../src/torso/arcs';
 import { follow } from '../src/torso/orbit';
 import { HANDLES, reach } from '../src/torso/reach';
@@ -50,7 +51,9 @@ const framesOf = (angles: ArrayLike<number>, figure = BODY, seat: Support = true
   torsoForwardKinematics(torsoPoseFromAngles(angles, createTorsoPose()), createFrames(figure), seat);
 
 /** 摆姿势的是手臂还是腿 */
-const halfOf = ({ arms }: Figure): Half => (arms ? 'upper' : 'lower');
+/** 穿在这个人台上的衣服能摆的全部姿势 */
+const posesOn = (figure: Figure): readonly string[] =>
+  figure === FIGURES.lower ? GARMENT_POSES.pleated : figure === FIGURES.upper.full ? [...new Set([...GARMENT_POSES.yukata, ...GARMENT_POSES.daxiushan])] : GARMENT_POSES.shirt;
 
 /** 蒙皮人台的显示网格 */
 async function formSkin(figure: Figure) {
@@ -61,7 +64,7 @@ async function formSkin(figure: Figure) {
 /** 站姿有髋内旋。比较皮肤与碰撞体前，两者都要从绑定姿态转到站姿。 */
 async function standingLegs() {
   const figure = FIGURES.lower;
-  const frames = framesOf(standingAngles(figure), figure);
+  const frames = framesOf(standingAngles('trousers'), figure);
   const { points, skin } = await formSkin(figure);
   skin.setPose(frames);
   const positions = points.clone();
@@ -78,10 +81,10 @@ describe('衣褶自动取景', () => {
     const vertex = new Float32Array(3);
     for (const [figure, spec] of [
       ...UPPER_FIGURES.map((id) => [FIGURES.upper[id], garmentSpec('shirt', 'regular', id)] as const),
-      [FIGURES.upper.full, specOf('daxiushan')] as const, [FIGURES.lower, specOf('pleated')] as const,
+      [FIGURES.upper.full, specOf('daxiushan')] as const, [FIGURES.upper.full, specOf('yukata')] as const, [FIGURES.lower, specOf('pleated')] as const,
     ]) {
       const parts = figure.mesh ? null : buildDressForm(figure), skinned = figure.mesh ? await formSkin(figure) : null;
-      for (const { id } of TORSO_PRESETS[halfOf(figure)]) {
+      for (const id of GARMENT_POSES[spec.kind]) {
         const pose = framesOf(torsoAnglesById(id), figure);
         const bounds = garmentPoints(pose, spec);
         // 用实际显示网格独立检查取景，避免只测用于估算范围的碰撞体。
@@ -115,7 +118,7 @@ describe('衣褶自动取景', () => {
             for (const point of mesh) screen.expandByPoint(projected.copy(point).project(camera));
             expect(Math.max(-screen.min.x, screen.max.x, screen.max.y), label).toBeLessThan(1);
             expect(screen.min.y, label).toBeGreaterThan(-1 + 2 * toolbar / height);
-            if (id === FIRST_PRESET[halfOf(figure)] && view.id === 'torso-34') {
+            if (id === GARMENT_POSES[spec.kind][0] && view.id === 'torso-34') {
               expect((screen.max.y - screen.min.y) / (2 * (1 - toolbar / height)), label).toBeGreaterThan(0.75);
             }
           }
@@ -127,9 +130,9 @@ describe('衣褶自动取景', () => {
 
 describe('人台的关节', () => {
   it('预设姿势都在各关节的活动范围内', () => {
-    for (const preset of HALVES.flatMap((half) => TORSO_PRESETS[half])) {
-      torsoAnglesById(preset.id).forEach((a, i) => {
-        const label = `${preset.id} ${TORSO_JOINTS[TORSO_DOFS[i].joint]} ${TORSO_DOFS[i].key}`;
+    for (const id of forms.flatMap(posesOn)) {
+      torsoAnglesById(id).forEach((a, i) => {
+        const label = `${id} ${TORSO_JOINTS[TORSO_DOFS[i].joint]} ${TORSO_DOFS[i].key}`;
         expect(a, label).toBeGreaterThanOrEqual(TORSO_LOWER[i] - 1e-9);
         expect(a, label).toBeLessThanOrEqual(TORSO_UPPER[i] + 1e-9);
       });
@@ -138,7 +141,7 @@ describe('人台的关节', () => {
 
   it('姿态传给 Worker 再读回（单精度），人台算作没有动：否则布料停不下来，也走不到路线上的下一个姿态', () => {
     for (const figure of forms) {
-      for (const { id } of TORSO_PRESETS[halfOf(figure)]) {
+      for (const id of posesOn(figure)) {
         const frames = framesOf(torsoAnglesById(id), figure);
         expect(new BodyShape(figure).setPose(frames).travelTo(readPose(poseArrays(frames), createFrames(figure))), id).toBeLessThan(5e-6);
       }
@@ -147,7 +150,7 @@ describe('人台的关节', () => {
 
   it('各人台的预设姿势里手臂与身体之间、两腿之间都放得下衣服', () => {
     for (const figure of forms) {
-      for (const { id } of TORSO_PRESETS[halfOf(figure)]) expect(Math.min(...nearestClearance(framesOf(torsoAnglesById(id), figure))), id).toBeGreaterThan(0);
+      for (const id of posesOn(figure)) expect(Math.min(...nearestClearance(framesOf(torsoAnglesById(id), figure))), id).toBeGreaterThan(0);
     }
   });
 
@@ -181,7 +184,7 @@ describe('人台的关节', () => {
     const squat = framesOf(torsoAnglesById('squat'), figure);
     const { p, stool } = squat;
     expect(stool).toBe(0);
-    const standing = framesOf(standingAngles(figure), figure);
+    const standing = framesOf(standingAngles('trousers'), figure);
     const midway = createFrames(figure);
     for (let i = 1; i < 10; i++) expect(interpolateFrames(standing, squat, i / 10, midway).stool).toBe(0);
     for (const side of SIDES) {
@@ -251,7 +254,7 @@ describe('人台的关节', () => {
 
   it.each(['sit', 'kneesTogether'])('坐下时凳子只出现一次，直接显示最终高度（%s）', (id) => {
     const figure = FIGURES.lower;
-    const start = framesOf(standingAngles(figure), figure);
+    const start = framesOf(standingAngles('trousers'), figure);
     const target = framesOf(torsoAnglesById(id), figure, id === 'sit' ? 'board' : true);
     if (target.board) standInFront(start, target);
     const shown = createFrames(figure);
@@ -291,7 +294,7 @@ describe('人台的关节', () => {
     const out = new Float32Array(3);
     const kneeY = figure.rest[torsoJoint('knee-right')].y;
     const ankleZ = figure.rest[torsoJoint('ankle-right')].z;
-    for (const { id } of TORSO_PRESETS.lower) {
+    for (const id of GARMENT_POSES.pleated) {
       const frames = framesOf(torsoAnglesById(id), figure);
       skin.setPose(frames);
       let radius = frames.stool > STOOL.round ? Math.abs(STOOL.z - FLOOR.z) + STOOL.radius : 0;
@@ -690,9 +693,9 @@ async function simulate(
  * 显示的网格上进入人台的顶点数。人台取布料碰撞用的形体：
  * 肘窝里、手臂贴着躯干的地方让出了一条缝给夹在中间的布，布在缝里不算穿进去
  */
-function inside({ body, surface: { positions: x } }: ClothSimulation): number {
+function inside({ body, surface: { positions: x } }: ClothSimulation, hidden: (v: number) => boolean = () => false): number {
   let n = 0;
-  for (let i = 0; i < x.length; i += 3) if (body.distance(x[i], x[i + 1], x[i + 2]) < 0) n++;
+  for (let i = 0; i < x.length; i += 3) if (body.distance(x[i], x[i + 1], x[i + 2]) < 0 && !hidden(i / 3)) n++;
   return n;
 }
 
@@ -853,7 +856,7 @@ describe('上衣的布料模拟', () => {
       const restart = await cloth.prepareStanding(new Vector3(0, -9.8, 0));
       for (const id of ['stand', 'raise']) {
         restart();
-        await simulate(cloth, standingAngles(mesh.figure), [[torsoAnglesById(id), 7, 150]], 30);
+        await simulate(cloth, mesh.stand, [[torsoAnglesById(id), 7, 150]], 30);
         expect(inside(cloth), id).toBe(0);
         expect(selfCrossings(cloth.positions, cloth.mesh.index), id).toEqual([]);
       }
@@ -869,7 +872,7 @@ describe('上衣的布料模拟', () => {
     const cloth = new ClothSimulation(gpu, mesh, fabric, 1);
     try {
       await cloth.prepareStanding(new Vector3(0, -9.8, 0));
-      await simulate(cloth, standingAngles(mesh.figure), [[torsoAnglesById('raise'), 7, 300]]);
+      await simulate(cloth, mesh.stand, [[torsoAnglesById('raise'), 7, 300]]);
       // 抬起的右臂一侧，从腰到袖窿底的侧缝。
       const waist = mesh.figure.rest[torsoJoint('chest')].y;
       const seam = [...mesh.pinned.keys()].filter((v) => {
@@ -896,7 +899,7 @@ describe('上衣的布料模拟', () => {
       const restart = await cloth.prepareStanding(new Vector3(0, -9.8, 0));
       for (const id of ['stand', 'raise']) {
         restart();
-        await simulate(cloth, standingAngles(mesh.figure), [[torsoAnglesById(id), 7, 150]], 30);
+        await simulate(cloth, mesh.stand, [[torsoAnglesById(id), 7, 150]], 30);
         expect(inside(cloth), id).toBe(0);
         const { p } = cloth.pose;
         for (const side of SIDES) {
@@ -923,7 +926,7 @@ describe('上衣的布料模拟', () => {
     const gravity = new Vector3(0, -9.8, 0);
     try {
       await cloth.prepareStanding(gravity);
-      await simulate(cloth, standingAngles(mesh.figure), [[torsoAnglesById('raise'), 7, 270]]);
+      await simulate(cloth, mesh.stand, [[torsoAnglesById('raise'), 7, 270]]);
       // 在量袖肥的横截面上，布应落向重力投影一侧，而非缩回手臂或从另一边滑脱。
       const { p } = cloth.pose;
       const shoulder = p[torsoJoint('shoulder-right')];
@@ -1055,7 +1058,7 @@ describe('上衣的布料模拟', () => {
   });
 
   it('羽绒服鼓起来之后，布面也不穿过自己', async () => {
-    for (const { id } of TORSO_PRESETS.upper) {
+    for (const id of GARMENT_POSES.shirt) {
       const cloth = new ClothSimulation(gpu, meshOf('down'), specOf('down').fabric);
       await simulate(cloth, PATTERN_ANGLES, [[torsoAnglesById(id), 5, 180]]);
       expect(selfCrossings(cloth.surface.positions, cloth.surface.index).length, id).toBe(0);
@@ -1354,7 +1357,7 @@ describe('上衣的布料模拟', () => {
     const cloth = new ClothSimulation(gpu, mesh, fabric, unbuttoned);
     try {
       await cloth.prepareStanding(gravity);
-      cloth.head(framesOf(standingAngles(mesh.figure), mesh.figure));
+      cloth.head(framesOf(mesh.stand, mesh.figure));
       let steps = 0;
       while (steps < 300 && await cloth.step(gravity, 1 / 60)) steps++;
       expect(steps).toBeLessThan(300);
@@ -1489,11 +1492,11 @@ describe('上衣的布料模拟', () => {
 });
 
 /** 与控制器一致，侧坐把落座目标一次交给求解器，其他预设从站姿逐帧跟进。 */
-function playBottom(cloth: ClothSimulation, restart: (seat?: TorsoFrames) => void, id: string, fps: number) {
+function playPreset(cloth: ClothSimulation, restart: (seat?: TorsoFrames) => void, id: string, fps: number, frames = 240) {
   const target = torsoAnglesById(id), { figure } = cloth.mesh;
-  const seat = id === 'sit' ? framesOf(target, figure, 'board') : undefined;
+  const seat = presetSeat(id)?.board ? framesOf(target, figure, 'board') : undefined;
   restart(seat);
-  return simulate(cloth, seat ? target : standingAngles(figure), [[target, 5, 240]], fps);
+  return simulate(cloth, seat ? target : cloth.mesh.stand, [[target, 5, frames]], fps);
 }
 
 /** 腿骨（髋到膝、膝到踝）穿过布的处数：腿从裤腿、裙子里戳出来了。膝盖折到底时骨头有一小截落在膝窝的缝里，布夹在那里不算 */
@@ -1698,21 +1701,40 @@ describe('平裁的衣服', () => {
         expect(Math.abs(side.length - mate.length), `${mate.panel}–${side.panel}`).toBeLessThan(0.0005);
       }
     }
-    // 浴衣上衣：背、脇、衽、袖付、袖下、衿付け合计；下裳：背、脇、衽；大袖衫：后中、侧缝、袖底、接袖、领襟
-    expect(sewn).toBeGreaterThan({ yukata: 5, yukataSkirt: 4.5, daxiushan: 10 }[kind]);
+    // 浴衣：背、脇、衽、袖付、袖下、衿付け合计；下裳：背、脇、衽；大袖衫：后中、侧缝、袖底、接袖、领襟
+    expect(sewn).toBeGreaterThan({ yukata: 11, yukataSkirt: 4.5, daxiushan: 10 }[kind]);
+  });
+
+  it('身頃从裾到裾是一整片布，长出来的在腰上折三层，不是上下两截', () => {
+    const { cut, index, panel, positions } = meshOf('yukata');
+    const corners = Array.from(index.keys()).filter((c) => panel[Math.floor(c / 3)] === 0);
+    const down = corners.map((c) => cut.uv[2 * cut.index[c] + 1]);
+    expect(Math.max(...down) - Math.min(...down)).toBeCloseTo(2 * robe.body.length, 3);
+    /** 左身頃后面离背缝 10 厘米处，从背后看过去有几层布 */
+    const layers = (y: number) => {
+      const ray = new Ray(new Vector3(0.1, y, -1), new Vector3(0, 0, 1)), [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+      let count = 0;
+      for (let t = 0; t < corners.length; t += 3) {
+        [a, b, c].forEach((p, k) => p.fromArray(positions, 3 * index[corners[t + k]]));
+        if (ray.intersectTriangle(a, b, c, false, new Vector3())?.z! < 0) count++;
+      }
+      return count;
+    };
+    expect(layers(robe.ohashori.bottom + 0.03)).toBe(3);
+    expect(layers(robe.ohashori.bottom - 0.1)).toBe(1);
   });
 
   it('袖口、身八つ口和振り都敞着', () => {
     const { index, positions, panel, sash } = meshOf('yukata');
     const loops = openings(index.subarray(0, 3 * panel.indexOf(sash!)));
-    // 袖口左右各一；身八つ口与振り在袖付止まり相接，左右各一圈；其余是下摆、衿外沿连成的一圈
+    // 袖口左右各一；身八つ口与振り在袖付止まり相接，左右各一圈；其余是裾、衿下、衿外沿连成的一圈
     expect(loops).toHaveLength(5);
     const outer = loops.map((loop) => Math.min(...loop.map((v) => Math.abs(positions[3 * v]))));
     expect(outer.filter((x) => x > 0.5)).toHaveLength(2);
     expect(outer.filter((x) => x > 0.05 && x < 0.5)).toHaveLength(2);
   });
 
-  it('旧数据选着男款时，浴衣仍按女式裁，穿在女款人台上', () => {
+  it('旧数据选着男款时，浴衣仍按女式裁，穿在全身人台上', () => {
     expect(meshOf('yukata').figure).toBe(FIGURES.upper[figureOf('yukata', 'male')]);
     expect(garmentSpec('yukata', 'regular', 'male')).toBe(robe);
   });
@@ -1751,28 +1773,35 @@ describe('平裁的衣服', () => {
     return x[3 * seam + 1] - Math.min(...rim.map((v) => x[3 * v + 1]));
   }
 
-  it.each(TORSO_PRESETS.upper.map(({ id }) => id))('上衣从站立换到各个姿势，停稳后不穿进人台、不穿过自己和腰带（%s）', async (id) => {
-    const cloth = new ClothSimulation(gpu, meshOf('yukata'), robe.fabric);
+  it.each(GARMENT_POSES.yukata)('浴衣从站立换到各个姿势，停稳后不穿进人台、不穿过自己和腰带（%s）', async (id) => {
+    const mesh = meshOf('yukata'), cloth = new ClothSimulation(gpu, mesh, robe.fabric);
+    /** 帯和它压住的布跟着腰走，是一个硬圈，扭腰时里面看不见的几层会陷进腰里，单独检查露在外面的帯 */
+    const tied = (v: number) => {
+      let all = true;
+      cloth.surface.influences(v, (p) => { all &&= mesh.pinned[p] === 1; });
+      return all;
+    };
+    const obi = new Set(mesh.index.filter((_, c) => mesh.panel[Math.floor(c / 3)] === mesh.sash));
     try {
       const restart = await cloth.prepareStanding(new Vector3(0, -9.8, 0));
-      restart();
-      const { asleepAt } = await simulate(cloth, standingAngles(cloth.mesh.figure), [[torsoAnglesById(id), 5, 300]], 30);
+      const { asleepAt } = await playPreset(cloth, restart, id, 30, 300);
       expect(asleepAt).toBeGreaterThan(0);
-      expect(inside(cloth)).toBe(0);
+      expect(inside(cloth, tied)).toBe(0);
+      for (const v of obi) expect(cloth.body.distance(...(cloth.positions.subarray(3 * v, 3 * v + 3) as unknown as [number, number, number]), cloth.body.parts.core)).toBeGreaterThan(0);
       expect(selfCrossings(cloth.positions, cloth.mesh.index)).toHaveLength(0);
       if (cuffsForward[id]) for (const side of cuffsForward[id]) expect(cuffSag(cloth, side), side).toBeLessThan(0.04);
-      if (id === FIRST_PRESET.upper) checkLeftOutside(cloth, (p) => (p < 2 ? 1 : p > 2 && p < 5 ? -1 : 0), [0.97, 0.99, 1.2, 1.22]);
+      if (id === GARMENT_POSES.yukata[0]) checkLeftOutside(cloth, (p) => (p < 2 ? 1 : p > 2 && p < 5 ? -1 : 0), [0.3, 0.6, 0.9, 1.25, 1.27]);
     } finally {
       cloth.dispose();
     }
-  }, 60000);
+  }, 90000);
 
   // 网格比布层间距容得下的还细时，同一层布的邻居会互相推，蝴蝶结原地抖个不停，衣服停不下来，每帧还要多查几次碰撞
   it('站着不动时，蝴蝶结随衣身一起静下来', async () => {
     const mesh = meshOf('yukata'), cloth = new ClothSimulation(gpu, mesh, robe.fabric);
     try {
       (await cloth.prepareStanding(new Vector3(0, -9.8, 0)))();
-      await simulate(cloth, standingAngles(mesh.figure), [[standingAngles(mesh.figure), 5, 60]], 60);
+      await simulate(cloth, mesh.stand, [[mesh.stand, 5, 60]], 60);
       const sash = new Set(mesh.index.subarray(3 * mesh.panel.indexOf(mesh.sash!)));
       let fastest = 0;
       for (let i = 0; i < 10; i++) {
@@ -1791,7 +1820,7 @@ describe('平裁的衣服', () => {
     const cloth = new ClothSimulation(gpu, meshOf('yukataSkirt'), wrap.fabric);
     try {
       const restart = await cloth.prepareStanding(new Vector3(0, -9.8, 0));
-      await playBottom(cloth, restart, 'seiza', fps);
+      await playPreset(cloth, restart, 'seiza', fps);
       expect(selfCrossings(cloth.positions, cloth.mesh.index)).toHaveLength(0);
     } finally {
       cloth.dispose();
@@ -1838,7 +1867,7 @@ describe('大袖衫', () => {
   it('各个姿势里，全身人台的皮肤露出碰撞体不超过布的间距，不会顶穿衣服', async () => {
     const { figure } = mesh, { points, skin } = await formSkin(figure);
     const body = new BodyShape(figure), at = new Float32Array(3);
-    for (const { id } of TORSO_PRESETS.upper) {
+    for (const id of GARMENT_POSES.daxiushan) {
       const pose = framesOf(torsoAnglesById(id), figure);
       skin.setPose(pose);
       body.setPose(pose);
@@ -1878,7 +1907,7 @@ describe('大袖衫', () => {
     const cloth = new ClothSimulation(gpu, mesh, spec.fabric);
     try {
       (await cloth.prepareStanding(new Vector3(0, -9.8, 0)))();
-      const standing = standingAngles(mesh.figure);
+      const standing = mesh.stand;
       await simulate(cloth, standing, [[standing, 5, 160]], 30);
       const { cut, index, panel } = mesh, x = cloth.positions;
       /** 左（0）、右（2）身片的前襟上，离肩线 depth 深处的一点 */
@@ -1902,7 +1931,7 @@ describe('大袖衫', () => {
   }, 60000);
 
   it.each([
-    ...TORSO_PRESETS.upper.map(({ id }) => [id, spec.fabric.sharpness] as const),
+    ...GARMENT_POSES.daxiushan.map((id) => [id, spec.fabric.sharpness] as const),
     ['raise', SHARPNESS_RANGE.min] as const,
     ['raise', SHARPNESS_RANGE.max] as const,
   ])('从站立换到各个姿势，停稳后手臂不从袖子里顶出来，布不穿进人台、不穿过自己（%s，折痕锐度 %s）', async (id, sharpness) => {
@@ -1911,7 +1940,7 @@ describe('大袖衫', () => {
       const restart = await cloth.prepareStanding(new Vector3(0, -9.8, 0));
       restart();
       // 手臂放得慢，举手要走 5 秒多才到位，之后再给布 5 秒停稳
-      const { asleepAt } = await simulate(cloth, standingAngles(mesh.figure), [[torsoAnglesById(id), 5, 360]], 30);
+      const { asleepAt } = await simulate(cloth, mesh.stand, [[torsoAnglesById(id), 5, 360]], 30);
       expect(asleepAt).toBeGreaterThan(0);
       expect(inside(cloth)).toBe(0);
       expect(armPierced(cloth)).toBeLessThan(ARM_INSET);
@@ -1923,7 +1952,7 @@ describe('大袖衫', () => {
 
   it('强风突然转向，手臂也不从绷开的袖子里钻出来；风停后垂下、静止', async () => {
     const cloth = new ClothSimulation(gpu, mesh, spec.fabric);
-    const standing = standingAngles(mesh.figure);
+    const standing = mesh.stand;
     const blow = (azimuth: number, frames: number) => simulate(cloth, standing, [[standing, 5, frames]], 30, { speed: WIND_SPEED.max, azimuth });
     try {
       const restart = await cloth.prepareStanding(new Vector3(0, -9.8, 0));
@@ -1946,7 +1975,7 @@ describe('服装预设起步和布料拉扯', () => {
     const spec = specOf(kind);
     const gravity = new Vector3(0, -9.8, 0);
     const mesh = meshOf(kind);
-    const standing = framesOf(standingAngles(mesh.figure), mesh.figure);
+    const standing = framesOf(mesh.stand, mesh.figure);
     const original = new ClothSimulation(gpu, mesh, spec.fabric);
     let saved;
     try {
@@ -2032,7 +2061,7 @@ describe('服装预设起步和布料拉扯', () => {
     const at = (id: string) => framesOf(torsoAnglesById(id), mesh.figure);
     try {
       const restart = await cloth.prepareStanding(gravity);
-      const standing = framesOf(standingAngles(mesh.figure), mesh.figure);
+      const standing = framesOf(mesh.stand, mesh.figure);
       const first = async () => {
         expect(cloth.body.travelTo(standing)).toBeLessThan(1e-6);
         cloth.head(at(kind === 'shirt' ? 'raise' : 'squat'));
@@ -2062,7 +2091,7 @@ describe('服装预设起步和布料拉扯', () => {
     const height = () => cloth.positions.reduce((sum, x, i) => i % 3 === 1 ? sum + x : sum, 0) / mesh.pinned.length;
     try {
       await cloth.prepareStanding(gravity);
-      const { frames } = await simulate(cloth, standingAngles(mesh.figure), [[angles, 5, 180]], 30);
+      const { frames } = await simulate(cloth, mesh.stand, [[angles, 5, 180]], 30);
       const before = height();
       await cloth.redrape(gravity);
       const lifted = height();
@@ -2158,7 +2187,7 @@ describe('服装预设起步和布料拉扯', () => {
     const mesh = meshOf(kind);
     const cloth = new ClothSimulation(gpu, mesh, specOf(kind).fabric);
     const gravity = new Vector3(0, -9.8, 0);
-    const stand = standingAngles(mesh.figure);
+    const stand = mesh.stand;
     try {
       await cloth.prepareStanding(gravity);
       const { asleepAt } = await simulate(cloth, stand, [[stand, 5, 240]], 30);
@@ -2259,7 +2288,7 @@ describe('下装的布料模拟', () => {
       vertices.reduce((sum, v) => sum + cloth.positions[3 * v + axis], 0) / vertices.length;
     try {
       const restart = await cloth.prepareStanding(gravity);
-      await playBottom(cloth, restart, 'squat', 30);
+      await playPreset(cloth, restart, 'squat', 30);
       const reach = mean(front, 2);
       const height = mean(hem, 1);
       await cloth.redrape(gravity);
@@ -2314,7 +2343,7 @@ describe('下装的布料模拟', () => {
     const height = () => hem.reduce((sum, v) => sum + x[3 * v + 1], 0) / hem.length;
     try {
       const restart = await cloth.prepareStanding(gravity);
-      await playBottom(cloth, restart, 'sit', 30);
+      await playPreset(cloth, restart, 'sit', 30);
       // 跟踪同一批布点，允许局部滑动，不能把压在身下的整片布换到坐板外。
       const pressed = (o: number) => Math.abs(x[o]) < STOOL.radius &&
         Math.abs(x[o + 2] - BOARD.z) < BOARD.depth / 2 - BOARD.round &&
@@ -2360,7 +2389,7 @@ describe('下装的布料模拟', () => {
     const cloth = new ClothSimulation(gpu, mesh, specOf('pleated').fabric);
     try {
       (await cloth.prepareStanding(new Vector3(0, -9.8, 0)))();
-      await simulate(cloth, standingAngles(mesh.figure), [[torsoAnglesById(id), 5, 100]]);
+      await simulate(cloth, mesh.stand, [[torsoAnglesById(id), 5, 100]]);
       expect(selfCrossings(cloth.positions, mesh.index)).toHaveLength(0);
     } finally {
       cloth.dispose();
@@ -2382,7 +2411,7 @@ describe('下装的布料模拟', () => {
         return cloth.positions.slice();
       };
       const initial = await first();
-      for (const { id } of TORSO_PRESETS.lower) {
+      for (const id of GARMENT_POSES.pleated) {
         const target = at(id);
         await cloth.drape(target);
         expect(cloth.body.travelTo(target), id).toBeLessThan(1e-6);
@@ -2414,7 +2443,7 @@ describe('下装的布料模拟', () => {
     const cloth = new ClothSimulation(gpu, mesh, specOf('trousers').fabric);
     try {
       await cloth.prepareStanding(new Vector3(0, -9.8, 0));
-      await simulate(cloth, standingAngles(figure), [[torsoAnglesById(id), 5, 135]], 30, DEFAULT_WIND);
+      await simulate(cloth, cloth.mesh.stand, [[torsoAnglesById(id), 5, 135]], 30, DEFAULT_WIND);
       // 臀下的裤线被夹进脚跟与膝窝之间的岔口时，模拟网格本身就会逐格折返。
       const hip = figure.rest[torsoJoint('hip-right')];
       expect(creaseTurn(cloth, hip.y - 0.18, hip.y - 0.08, 1), '臀下裤线突折').toBeLessThan(Math.PI / 4);
@@ -2453,8 +2482,8 @@ describe('下装的布料模拟', () => {
     const mesh = meshOf(kind);
     const cloth = new ClothSimulation(gpu, mesh, specOf(kind).fabric);
     const restart = await cloth.prepareStanding(new Vector3(0, -9.8, 0));
-    for (const { id } of TORSO_PRESETS.lower) {
-      const { asleepAt } = await playBottom(cloth, restart, id, 30);
+    for (const id of GARMENT_POSES.pleated) {
+      const { asleepAt } = await playPreset(cloth, restart, id, 30);
       expect(piercedLegs(cloth, mesh.index), id).toBe(0);
       expect(asleepAt, id).toBeGreaterThan(0);
       const { positions: x, pose: { stool, board } } = cloth;
@@ -2498,7 +2527,7 @@ describe('下装的布料模拟', () => {
     const cloth = new ClothSimulation(gpu, mesh, specOf(kind).fabric);
     const restart = await cloth.prepareStanding(new Vector3(0, -9.8, 0));
     for (const id of ['upright', 'sit', 'kneesTogether', 'squat']) {
-      await playBottom(cloth, restart, id, 20);
+      await playPreset(cloth, restart, id, 20);
       expect(selfCrossings(cloth.positions, mesh.index).length, id).toBe(0);
     }
   }, 120000);
@@ -2507,7 +2536,7 @@ describe('下装的布料模拟', () => {
     const spec = resizePleats(specOf('pleated') as PleatedSpec, 78);
     const mesh = buildGarment(spec);
     const cloth = new ClothSimulation(gpu, mesh, spec.fabric);
-    const stand = standingAngles(mesh.figure);
+    const stand = mesh.stand;
     try {
       await cloth.prepareStanding(new Vector3(0, -9.8, 0));
       await simulate(cloth, stand, [[stand, 5, 180]], 30);
@@ -2524,7 +2553,7 @@ describe('下装的布料模拟', () => {
     const free = dress(), seated = dress();
     try {
       // 同一站姿，两种支撑设置。带坐板时仍逐轮计算布层共同位移，作为省略零位移迭代的对照。
-      const angles = standingAngles(mesh.figure);
+      const angles = mesh.stand;
       await free.prepareStanding(gravity);
       await seated.prepareStanding(gravity);
       free.head(framesOf(angles, mesh.figure, false));
@@ -2555,7 +2584,7 @@ describe('下装的布料模拟', () => {
     try {
       expect(roots).toHaveLength(2 * (specOf('pleated') as PleatedSpec).pleats);
       await cloth.prepareStanding(gravity);
-      cloth.head(framesOf(standingAngles(mesh.figure), mesh.figure));
+      cloth.head(framesOf(mesh.stand, mesh.figure));
       // 风会把整条褶吹斜，量折痕自身的长度，避免把正常摆动误判成拉伸。
       for (let frame = 1; frame <= 120; frame++) {
         await cloth.step(gravity, 1 / 60, DEFAULT_WIND);
@@ -2801,7 +2830,7 @@ describe('拖动关节点摆姿势', () => {
     expect(result.filter((_, i) => i !== dof)).toEqual(start.filter((_, i) => i !== dof));
   });
 
-  it.each(HALVES.flatMap((half) => TORSO_PRESETS[half].map(({ id }) => [id, half] as const)))('画面上各控制点的拖动弧线符合关节活动范围，摆动的从圆点经过、彼此走向不同，扭转的是正对镜头的圆环（%s）', (id, half) => {
+  it.each([...GARMENT_POSES.shirt.map((id) => [id, 'upper'] as const), ...GARMENT_POSES.pleated.map((id) => [id, 'lower'] as const)])('画面上各控制点的拖动弧线符合关节活动范围，摆动的从圆点经过、彼此走向不同，扭转的是正对镜头的圆环（%s）', (id, half) => {
     const start = torsoAnglesById(id), figure = figureFor(half, 'female');
     for (const handle of HANDLES[half]) {
       const at = framesOf(start, figure).p[handle.end].clone();

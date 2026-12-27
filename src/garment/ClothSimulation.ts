@@ -5,7 +5,6 @@ import { vertexNormals } from '../math/normals';
 import { directlyClear } from '../torso/limbRoom';
 import { PELVIS, TORSO_JOINT_COUNT, TORSO_CHILD, copyFrames, createFrames, interpolateFrames, torsoForwardKinematics, type TorsoFrames } from '../torso/skeleton';
 import { createTorsoPose, torsoPoseFromAngles } from '../torso/joints';
-import { standingAngles } from '../torso/presets';
 import { standInFront } from '../torso/stool';
 import { SKIRT_STRETCH, smoothSkirt } from './skirtDrape';
 import { LinearBlendSkin } from '../torso/skinning';
@@ -177,18 +176,20 @@ export class ClothSimulation {
    * worn：同样的裁片、面料和扣子上次站好的布形，给出时不必再走一遍
    */
   async prepareStanding(gravity: Vector3, worn?: Standing): Promise<(seat?: TorsoFrames) => void> {
-    const { figure } = this.mesh;
-    const angles = standingAngles(figure);
-    const standing = torsoForwardKinematics(torsoPoseFromAngles(angles, createTorsoPose()), createFrames(figure));
+    const { figure, stand } = this.mesh;
+    const standing = torsoForwardKinematics(torsoPoseFromAngles(stand, createTorsoPose()), createFrames(figure));
     if (worn) {
       this.solver.adopt(worn, standing.stool);
       this.pull(standing);
       await this.solver.locate(this.body);
     } else {
-      this.head(standing);
-      do {
-        await this.advance(gravity, 1 / 60, CALM, null);
-      } while (this.body.travelTo(standing) > BODY_REST);
+      for (const angles of this.mesh.dressing) {
+        const next = torsoForwardKinematics(torsoPoseFromAngles(angles, createTorsoPose()), createFrames(figure));
+        this.head(next);
+        do {
+          await this.advance(gravity, 1 / 60, CALM, null);
+        } while (this.body.travelTo(next) > BODY_REST);
+      }
     }
     // 穿衣过程不展示，中间帧只推进物理，站姿到位后再细分并更新配件。
     this.shown.setPose(this.body.pose);

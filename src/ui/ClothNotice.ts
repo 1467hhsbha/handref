@@ -2,6 +2,10 @@ import { MESSAGES, tr } from '../i18n';
 import { shownHalf, type AppState, type Store } from '../state';
 import { button, h, showWhen, text } from './controls';
 
+/** 微软的手机版 Edge 下载页，按浏览器的语言自动跳转 */
+const EDGE_DOWNLOAD = 'https://www.microsoft.com/edge/mobile';
+const ANDROID = /Android/i.test(navigator.userAgent);
+
 /** 诊断只在用户点复制时生成，不上传，不包含页面地址和姿势数据。 */
 export function clothNotice(store: Store<AppState>, retry: () => void): HTMLElement {
   const report = h('textarea', { readonly: '', rows: '4' });
@@ -36,7 +40,10 @@ export function clothNotice(store: Store<AppState>, retry: () => void): HTMLElem
     }
   });
   const reason = text(store, ({ garment, locale }) => garment.failure ? MESSAGES[locale].garment.unavailable[garment.failure.reason] : '');
-  const advice = showWhen(store, h('p', {}, text(store, tr((m) => m.garment.browserAdvice))),
+  const browser = ANDROID
+    ? [text(store, tr((m) => m.garment.androidAdvice)), ' ', h('a', { href: EDGE_DOWNLOAD, target: '_blank', rel: 'noopener' }, text(store, tr((m) => m.garment.downloadEdge)))]
+    : [text(store, tr((m) => m.garment.browserAdvice))];
+  const advice = showWhen(store, h('p', {}, ...browser),
     (s) => s.garment.failure?.reason !== 'worker');
   const actions = h('div', { class: 'notice-actions' }, button(store, tr((m) => m.garment.retry), retry, 'primary'), copy);
   const notice = h('div', { class: 'viewport-notice' }, h('div', { role: 'alert' }, reason, advice), actions, copied, manual);

@@ -1,9 +1,9 @@
 import { Vector3 } from 'three';
 import { BodyShape } from '../torso/bodyShape';
 import { createTorsoPose, torsoPoseFromAngles, type TorsoAngles } from '../torso/joints';
-import { standingAngles, torsoAnglesFromSpec } from '../torso/presets';
+import { torsoAnglesFromSpec } from '../torso/presets';
 import { FIGURES, perFigure, type Figure } from '../torso/figures';
-import { createFrames, torsoForwardKinematics, type TorsoFrames } from '../torso/skeleton';
+import { PELVIS, createFrames, torsoForwardKinematics, type TorsoFrames } from '../torso/skeleton';
 import { INFLUENCES, type SkinWeights } from '../torso/skinning';
 import { beltSeat, buildBelt, seatGirth, type BeltMesh } from './belt';
 import type { ClothPattern } from './clothTopology';
@@ -16,6 +16,7 @@ import type { Lap } from './FrontLap';
 import { SLEEVE_LENGTH, type GarmentSpec, type OpenRobeSpec, type RobeSpec, type TopSpec } from './garments';
 import { sew, type PanelMesh, type Sewn } from './panelMesh';
 import { NECK_SLIP, draftOpenRobe } from './openRobe';
+import { dressingPath, standingAngles } from './poses';
 import { draftRobe } from './robe';
 import type { SkirtDrape } from './skirtDrape';
 import { OPENING, buildSkirt } from './skirts';
@@ -36,12 +37,16 @@ const wearer = (spec: GarmentSpec): Figure => (spec.half === 'upper' ? FIGURES.u
 /** 这件衣服在什么姿态下打版：和服的袖子是平的口袋，双臂抬平才挂得上；裹裙把两条腿裹在一起，先并拢 */
 export function bindFrames(spec: GarmentSpec, figure = wearer(spec)): TorsoFrames {
   if (spec.style === 'robe' || spec.style === 'openRobe') return posed(figure, torsoAnglesFromSpec({ both: { shoulder: { sideways: spec.arms } } }));
-  if (spec.style === 'wrap') return posed(figure, standingAngles(figure));
+  if (spec.style === 'wrap') return posed(figure, standingAngles(spec.kind));
   return patternFrames(figure);
 }
 
 /** 缝好的衣服（版型姿态下）与模拟所需的附加数据 */
 export interface GarmentMesh extends ClothPattern {
+  /** 穿上时的站姿（poses.ts） */
+  stand: TorsoAngles;
+  /** 从裁片的绑定姿势依次走过这些姿势穿好，最后一个是站姿 */
+  dressing: readonly TorsoAngles[];
   /** 裁片对应的人台 */
   figure: Figure;
   /** 打版时人台的姿态：顶点位置、锚点、蒙皮都绑定在这里 */
@@ -103,6 +108,12 @@ export const TETHER = 0.12;
  *   3. 蒙皮权重、锚点、离人台的距离，与翻领、纽扣、皮带。
  */
 export function buildGarment(spec: GarmentSpec, figure = wearer(spec)): GarmentMesh {
+  return { ...construct(spec, figure), stand: standingAngles(spec.kind), dressing: dressingPath(spec.kind) };
+}
+
+type Constructed = Omit<GarmentMesh, 'stand' | 'dressing'>;
+
+function construct(spec: GarmentSpec, figure: Figure): Constructed {
   const bind = bindFrames(spec, figure);
   const body = new BodyShape(figure).setPose(bind);
   if (spec.half === 'upper') {
@@ -158,9 +169,9 @@ function mixSkins(a: [number, number][], b: [number, number][], share: number): 
 
 /**
  * 双臂从抬平放到身侧要带着两只大袖转近 90°，放快了袖底会甩过自己、打成结；
- * 举手时袖子顺着手臂滑下来，太快会把肩上的布挤得穿过自己（米/秒）
+ * 举手时袖子顺着手臂滑下来，太快会把肩上的布挤得穿过自己；跪坐时裾角也要来得及从膝下铺开（米/秒）
  */
-const SLEEVE_SPEED = 0.8;
+const SLEEVE_SPEED = 0.7;
 /** 大袖衫的袖子深达 72cm、腋下没有开口，手臂再快，袖底来不及滑开就被夹在胳膊和身子之间，揉成碎皱（米/秒，按指尖算） */
 const OPEN_ROBE_SPEED = 0.5;
 
@@ -173,7 +184,7 @@ const armSkin = ({ x, y, z }: Vector3, body: BodyShape, share: number) =>
   mixSkins(body.skin(x, y, z, body.parts.all), body.skin(x, y, z, body.parts.core), share);
 
 /** 披在肩上的长衫：只有挂在颈后的领口一条不许滑走，其余全靠缝线、接触和重力 */
-function buildOpenRobe(spec: OpenRobeSpec, figure: Figure, body: BodyShape, bind: TorsoFrames): GarmentMesh {
+function buildOpenRobe(spec: OpenRobeSpec, figure: Figure, body: BodyShape, bind: TorsoFrames): Constructed {
   const { sewn, regions } = draftOpenRobe(spec, body, bind);
   const { points } = sewn;
   const hang = fitted(points, body, new Float64Array(points.length).fill(body.parts.core));
@@ -190,26 +201,31 @@ function buildOpenRobe(spec: OpenRobeSpec, figure: Figure, body: BodyShape, bind
   return { figure, bind, moveSpeed: OPEN_ROBE_SPEED, seamLines: true, cell: spec.cell, ...join(sewn), ...hang, sheet, ...PLAIN };
 }
 
-/** 二部式浴衣的上衣：帯压住的一段跟着腰走，其余只靠缝线、接触和重力 */
-function buildRobe(spec: RobeSpec, figure: Figure, body: BodyShape, bind: TorsoFrames): GarmentMesh {
+/** 帯随胸廓走的比例，其余随骨盆 */
+const OBI_SHARE = 0.5;
+
+/** 浴衣：帯压住的一段跟着腰走，其余只靠缝线、接触和重力 */
+function buildRobe(spec: RobeSpec, figure: Figure, body: BodyShape, bind: TorsoFrames): Constructed {
   const { sewn, regions, sash } = draftRobe(spec, body, bind);
   const { points } = sewn;
   const { core } = body.parts;
   const hang = fitted(points, body, new Float64Array(points.length).fill(core));
   hang.leash.fill(-1);
-  // 帯和它压住的布是一个整体：都取腰中心的蒙皮，扭腰时不会被上下两根骨头扯变形
-  const tied = body.skin(0, spec.waist.height, spec.waist.z, core);
+  // 帯和它压住的布是一个整体，绑同一组权重，扭腰时几层布不会互相错开。
+  // 帯横跨胸廓转动的关节，一半随骨盆：上身侧弯、扭转时，帯留在腰的正中，裾不会整个跟着歪过去
+  const obi = mixSkins(body.skin(0, spec.waist.height, spec.waist.z, core), [[PELVIS, 1]], OBI_SHARE);
   regions.forEach((region, v) => {
     if (region === 'trunk') return;
-    // 袖子可以绕着手臂滑，不设后挡
+    // 袖子可以绕着手臂滑，裾不跟着腿走，都不设后挡
     hang.clearance[v] = Infinity;
-    bindTo(hang, v, region === 'waist' ? tied : armSkin(points[v], body, region));
+    if (region === 'hanging') return;
+    bindTo(hang, v, region === 'obi' ? obi : armSkin(points[v], body, region));
   });
   const sheet = layOut(sewn.panels, null);
   return { figure, bind, moveSpeed: SLEEVE_SPEED, seamLines: true, sash, cell: spec.cell, ...join(sewn), ...hang, sheet, ...PLAIN };
 }
 
-function buildTop(spec: TopSpec, figure: Figure, body: BodyShape, bind: TorsoFrames): GarmentMesh {
+function buildTop(spec: TopSpec, figure: Figure, body: BodyShape, bind: TorsoFrames): Constructed {
   const draft = draftGarment(spec, body, bind);
   const sewn = sew(draft, spec.cell);
   // 没有领座时，领口一圈固定

@@ -6,7 +6,7 @@ import { anglesById } from '../src/hand/presets';
 import type { Framing } from '../src/render/CameraRig';
 import { loadSettings, observeSettings } from '../src/settings';
 import {
-  Store, applyPreset, applyTorsoPreset, applyTracking, createInitialState, freezeTracking, setAngle, setSubject, setTorsoAngles,
+  Store, applyPreset, applyTorsoPreset, applyTracking, createInitialState, freezeTracking, setAngle, setScene, setSubject, setTorsoAngles,
 } from '../src/state';
 import { HALVES } from '../src/torso/figures';
 import { TORSO_DOFS } from '../src/torso/joints';
@@ -191,6 +191,47 @@ describe('本地配置', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('打开网页时把这件衣服摆不了的旧姿势换成它的站姿，摆得了的不动', async () => {
+    const store = new Store(createInitialState('zh'));
+    store.update((s) => setSubject(s, 'upper'));
+    const old = JSON.parse(observeSettings(store, { framing })());
+    const open = async (kind: string, pose: string) => {
+      Object.assign(old.garment.upper, { kind, pose });
+      let saved = JSON.stringify(old);
+      vi.stubGlobal('localStorage', { getItem: () => saved, setItem: (_: string, data: string) => (saved = data) });
+      try {
+        await migrateStoredData();
+        const { upper } = loadSettings('zh').state.garment;
+        return [upper.kind, upper.presetId];
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    };
+    expect(await open('yukata', 'stand')).toEqual(['yukata', 'standClasped']);
+    expect(await open('yukata', 'reach')).toEqual(['yukata', 'reach']);
+    expect(await open('daxiushan', 'hold')).toEqual(['daxiushan', 'stand']);
+  });
+
+  it('换衣服时，新衣服也能摆的姿势留着，摆不了的回到它的站姿', () => {
+    const store = new Store(createInitialState('zh'));
+    store.update((s) => {
+      setScene(s, { subject: 'upper', kind: 'yukata' });
+      applyTorsoPreset(s, 'upper', 'reach');
+      setScene(s, { subject: 'upper', kind: 'coat' });
+    });
+    expect(store.get().garment.upper.presetId).toBe('reach');
+    store.update((s) => {
+      setScene(s, { subject: 'upper', kind: 'yukata' });
+      applyTorsoPreset(s, 'upper', 'sideSitHands');
+    });
+    // 坐姿和坐在什么上面都要能存下来
+    const reopened = loadSettings('zh', observeSettings(store, { framing })).state.garment.upper;
+    expect([reopened.presetId, reopened.seat]).toEqual(['sideSitHands', store.get().garment.upper.seat]);
+    expect(reopened.seat).not.toBeNull();
+    store.update((s) => setScene(s, { subject: 'upper', kind: 'coat' }));
+    expect([store.get().garment.upper.presetId, store.get().garment.upper.seat]).toEqual(['stand', null]);
   });
 
   it('损坏的配置不能将非法关节角或无效相机写入场景', () => {

@@ -26,7 +26,7 @@ export const GARMENT_KINDS: readonly GarmentKind[] = [...TOP_KINDS, ...BOTTOM_KI
  * 只能穿在一种人台上的衣服。女式和服的身八つ口、おはしょり、衣紋和腰带的高度都是男式没有的；
  * 大袖衫是宋代女装，从肩垂到小腿，要有腿的全身人台才撑得住
  */
-const FIXED_FIGURES: Partial<Record<GarmentKind, TopFigure>> = { yukata: 'female', daxiushan: 'full' };
+const FIXED_FIGURES: Partial<Record<GarmentKind, TopFigure>> = { yukata: 'full', daxiushan: 'full' };
 export const figureFixed = (kind: GarmentKind): boolean => kind in FIXED_FIGURES;
 /** 选了哪一种体型时，这件衣服实际穿在哪个人台上 */
 export const figureOf = (kind: GarmentKind, chosen: UpperFigure): TopFigure => FIXED_FIGURES[kind] ?? chosen;
@@ -60,6 +60,8 @@ export interface Fabric {
    * 羽绒服要大于绗缝的鼓起高度（鼓起只加在显示上，不参与碰撞）
    */
   thickness: number;
+  /** 两层布贴在一起时中面的距离（米），默认各占一个 thickness。薄布的 thickness 是为了包住人台而加大的，叠在一起时照它隔开，看着就是隔空顶着 */
+  layerGap?: number;
   /** 与人台的摩擦系数 */
   friction: number;
   /** 速度阻尼（1/秒） */
@@ -90,6 +92,7 @@ const TROUSER_LOOPS = [0.13, 0.29, 0.41, 0.5, 0.59, 0.71, 0.87];
 
 /** 各种衣服共有的 */
 interface CommonSpec {
+  kind: GarmentKind;
   /** 网格的边长（米）：褶子越细需要越密 */
   cell: number;
   fabric: Fabric;
@@ -165,11 +168,11 @@ export interface TopSpec extends CommonSpec {
 }
 
 /**
- * 二部式浴衣的上衣（robe.ts）：直线裁剪，没有省道、袖窿弧线和袖山。括号里是和裁的部位名。
- * 尺寸由女式人台的身長、腰囲、裄按和裁的割り出し法推算，来源见 docs/assets.md。
+ * 全长的女式浴衣（robe.ts）：直线裁剪，没有省道、袖窿弧线和袖山。括号里是和裁的部位名。
+ * 尺寸由全身人台的身長、腰囲、裄按和裁的割り出し法推算，来源见 docs/assets.md。
  */
 export interface RobeSpec extends CommonSpec {
-  figure: UpperFigure;
+  figure: 'full';
   half: 'upper';
   style: 'robe';
   /** 打版时双臂侧抬的角度（度）：袖子是平的口袋，手臂抬平才能不打褶地挂在上面 */
@@ -179,8 +182,10 @@ export interface RobeSpec extends CommonSpec {
     shoulder: number;
     back: number;
     front: number;
-    /** 衽：全长浴衣在衿下上端的宽度（合褄幅）与那里离肩山的距离，剣先离肩山的距离（衽下がり） */
-    gore: { width: number; depth: number; tip: number };
+    /** 身丈：肩山到裾的裁片长度，与身高相当。比肩到脚踝长出来的部分折成おはしょり */
+    length: number;
+    /** 衽：衿先处的宽度（合褄幅）与那里离肩山的距离，剣先离肩山的距离（衽下がり），裾上的宽度（衽幅） */
+    gore: { width: number; depth: number; tip: number; hem: number };
     /** 衿肩明き的半宽，与它落在肩山后面多远（繰越） */
     neck: number;
     setBack: number;
@@ -191,12 +196,16 @@ export interface RobeSpec extends CommonSpec {
   sleeve: { width: number; drop: number; attach: number; opening: number; round: number };
   /** 衿幅（成衣，两层布夹衿芯） */
   collar: number;
-  /** 腰上补正过的圆筒：帯系在它上面。高度、左右半宽、前后半深、前后位置（人体空间的 z），每边脇上收进帯里的布 */
-  waist: { height: number; half: [number, number]; z: number; tuck: number };
-  /** 从肩山到腰紐的裁片长度：背缝、脇、前端 */
+  /** 腰上补正过的圆筒：帯系在它上面。量裁片长度的高度，帯下沿、上沿处的左右半宽、前后半深，前后位置（人体空间的 z），每边脇上收进帯里的布 */
+  waist: { height: number; half: [number, number]; high: [number, number]; z: number; tuck: number };
+  /** 从肩山到 waist.height 的裁片长度：背缝、脇、前端 */
   fall: { back: number; side: number; front: number };
-  /** 下摆（おはしょり的下沿）的高度 */
-  hem: number;
+  /** おはしょり下沿的高度；下前的往上折进帯里，前端折到的高度 */
+  ohashori: { bottom: number; under: number };
+  /** 裾离地的高度；前端的褄先比它提起多少：上前、下前 */
+  hem: { height: number; rise: { outer: number; inner: number } };
+  /** 帯以下裹在胯和腿外面的裙筒，自上而下几个截面：高度、左右半宽、前后半深、前后位置（人体空间的 z） */
+  skirt: readonly (readonly [number, number, number, number])[];
   /** 作り帯：上下沿的高度，文庫的羽根伸开的长度与每片羽根的宽度 */
   obi: { top: number; bottom: number; bow: { span: number; width: number } };
 }
@@ -348,7 +357,7 @@ export function tunedFabric({ fabric }: GarmentSpec, { stiffness, sharpness }: F
  * 剪切取洗用过的纯棉床单实测的平均 0.85 gf/(cm·°)，合 48 N/m。再硬，举手时肩上的布斜着挤不开，皱得比网格还细。
  * 摩擦取棉平布对光滑表面实测的 0.15（人台不是皮肤）。袖子宽大，再涩就会被手臂带着拧过去，自己坠不回来。
  */
-const yukataCloth: Fabric = { density: 0.11, stretch: { weft: 1600, warp: 2400, shear: 48 }, rigidity: 7.5e-6, sharpness: 0.4, thickness: 0.0035, friction: 0.15, damping: 3 };
+const yukataCloth: Fabric = { density: 0.11, stretch: { weft: 1600, warp: 2400, shear: 48 }, rigidity: 7.5e-6, sharpness: 0.4, thickness: 0.0035, layerGap: 0.0025, friction: 0.15, damping: 3 };
 
 /**
  * 大袖衫的厚绸：照穿着照里袖子成片垂下、褶子宽而长的样子选的，没有找到实物的克重和 KES 实测。
@@ -371,7 +380,8 @@ const FABRICS: Record<GarmentKind, Fabric> = {
   skirt: { density: 0.2, stretch: 1e-7, rigidity: 8e-6, sharpness: 0.15, thickness: 0.003, friction: 0.35, damping: 2 },
   // 精纺毛料：沿裤长吸收屈髋时的细褶，横向保留裤管的围度。
   trousers: { density: 0.28, stretch: 1e-7, warpCompression: 12.5, rigidity: 1e-5, sharpness: 0.45, thickness: 0.0025, friction: 0.25, damping: 3 },
-  yukata: yukataCloth,
+  // 比府绸硬一倍，略高于棉平布实测的上限：布自然弯折约 2.4cm，比网格宽。再软，肘弯里的褶子细过网格，挤成一个尖点
+  yukata: { ...yukataCloth, rigidity: 1.5e-5 },
   daxiushan: heavySilk,
   // 蹲、跪时大腿把竖向的布挤到腰头下，细皱比网格还密，与西裤一样由经向受压吸收
   yukataSkirt: { ...yukataCloth, stretch: 1e-7, warpCompression: 12.5 },
@@ -424,6 +434,7 @@ const femaleShoulder = { slope: 0.45, scoop: 0.027 };
 const maleSleeve: SleeveSpec = { bicep: 0.074, end: 0.04, reach: { arm: 2, beyond: 0.01 }, band: 0.06, ...sleeveEase.regular, slack: 0.038, cap: null };
 const femaleSleeve: SleeveSpec = { ...maleSleeve, bicep: 0.061, end: 0.035, band: 0.055, slack: 0.035 };
 const maleShirt: TopSpec = {
+  kind: 'shirt',
   figure: 'male',
   half: 'upper',
   style: 'tailored',
@@ -448,6 +459,7 @@ const maleShirt: TopSpec = {
 // 大衣：巴尔玛肯大衣（翻领、单排扣），宽松，长过臀部
 const coatSleeve: SleeveSpec = { bicep: 0.082, end: 0.055, reach: { arm: 2, beyond: 0.025 }, band: 0, cuffEase: 0, slack: 0.02, cap: 0.04 };
 const maleCoat: TopSpec = {
+  kind: 'coat',
   figure: 'male',
   half: 'upper',
   style: 'tailored',
@@ -472,6 +484,7 @@ const maleCoat: TopSpec = {
 // 羽绒服：一格格充绒的绗缝，蓬松，下摆到胯；褶子被绗线分成一段段的鼓包
 const downSleeve: SleeveSpec = { bicep: 0.098, end: 0.048, reach: { arm: 2, beyond: 0 }, band: 0, cuffEase: 0, slack: 0.02, cap: 0.03 };
 const maleDown: TopSpec = {
+  kind: 'down',
   figure: 'male',
   half: 'upper',
   style: 'tailored',
@@ -581,31 +594,34 @@ const WARDROBES: Record<UpperFigure, Tops> = {
   },
 };
 
-// 女式人台：身長约 168（由第七颈椎高推算），腰囲 96，裄 71。全长浴衣的寸法按割り出し法得到，
-// 上衣在おはしょり处截断，衽和衿到那里为止还没有收完。
+// 全身人台：身長约 168，腰囲 96，裄 71，寸法按割り出し法得到。身丈取身高加 2 厘米：肩到裾只要 140 厘米，其余折成おはしょり。
 const yukata: RobeSpec = {
-  figure: 'female',
+  kind: 'yukata',
+  figure: 'full',
   half: 'upper',
   style: 'robe',
   arms: 84,
   body: {
-    shoulder: 0.347, back: 0.311, front: 0.259,
-    gore: { width: 0.135, depth: 0.83, tip: 0.23 },
+    shoulder: 0.347, back: 0.311, front: 0.259, length: 1.7,
+    gore: { width: 0.135, depth: 0.83, tip: 0.23, hem: 0.15 },
     neck: 0.09, setBack: 0.02, gap: 0.15,
   },
-  sleeve: { width: 0.365, drop: 0.5, attach: 0.23, opening: 0.23, round: 0.08 },
+  sleeve: { width: 0.365, drop: 0.5, attach: 0.23, opening: 0.23, round: 0.02 },
   collar: 0.055,
-  waist: { height: 1.14, half: [0.1475, 0.119], z: -0.005, tuck: 0.085 },
-  fall: { back: 0.335, side: 0.365, front: 0.415 },
-  hem: 0.99,
-  obi: { top: 1.217, bottom: 1.062, bow: { span: 0.3, width: 0.155 } },
-  cell: 0.017,
+  waist: { height: 1.16, half: [0.15, 0.123], high: [0.142, 0.13], z: 0.035, tuck: 0.085 },
+  fall: { back: 0.31, side: 0.335, front: 0.37 },
+  ohashori: { bottom: 0.99, under: 1.1 },
+  hem: { height: 0.04, rise: { outer: 0.015, inner: 0.04 } },
+  skirt: [[0.98, 0.18, 0.128, 0.018], [0.9, 0.196, 0.13, 0.002], [0.6, 0.182, 0.132, 0.012], [0.04, 0.162, 0.14, 0.02]],
+  obi: { top: 1.227, bottom: 1.082, bow: { span: 0.3, width: 0.145 } },
+  cell: 0.019,
   fabric: FABRICS.yukata,
   quilting: null,
 };
 
 // 照一件前短后长的宋代大袖衫平铺照量得各部位的比例，按前片长 115 cm 换算（见 docs/assets.md）。
 const daxiushan: OpenRobeSpec = {
+  kind: 'daxiushan',
   figure: 'full',
   half: 'upper',
   style: 'openRobe',
@@ -627,6 +643,7 @@ const waist: WaistSpec = { top: 1.06, width: 0.034, ease: 0.002 };
 const RIGHT_ANGLE = Math.PI / 2;
 
 const pleated: PleatedSpec = {
+  kind: 'pleated',
   half: 'lower',
   style: 'pleated',
   waist,
@@ -641,6 +658,7 @@ const pleated: PleatedSpec = {
   quilting: null,
 };
 const skirt: FlaredSpec = {
+  kind: 'skirt',
   half: 'lower',
   style: 'flared',
   waist,
@@ -651,6 +669,7 @@ const skirt: FlaredSpec = {
   quilting: null,
 };
 const trousers: TrousersSpec = {
+  kind: 'trousers',
   half: 'lower',
   style: 'trousers',
   waist,
@@ -670,6 +689,7 @@ const trousers: TrousersSpec = {
 
 // 下半身人台臀围 90.5：身幅合计 90.5 × 1.5 的一半减去衽 15，按 30 : 25 分给後幅、前幅。下摆盖过踝关节。
 const yukataSkirt: WrapSpec = {
+  kind: 'yukataSkirt',
   half: 'lower',
   style: 'wrap',
   waist,

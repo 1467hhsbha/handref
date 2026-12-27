@@ -169,7 +169,7 @@ export class ClothSolver {
   /** 各点接触的人台部位掩码（与 positions 同时更新），0 表示没有接触 */
   readonly touched: Float64Array;
   private readonly field: BodyField;
-  /** 自碰撞时两层布之间保持的距离（米）：各占一个布料厚度；不超过网格边长的一半，再大平整的布会被相邻的格子撑开 */
+  /** 自碰撞时两层布之间保持的距离（米）：由面料的 layerGap 给出，默认各占一个布料厚度；不超过网格边长的一半，再大平整的布会被相邻的格子撑开 */
   readonly selfDistance: number;
   /** 肘窝、膝窝里的缝的单侧宽度（BodyShape）：正好夹得下两层布，各自离开缝壁 thickness，彼此相距 selfDistance */
   readonly crevice: number;
@@ -225,7 +225,7 @@ export class ClothSolver {
     this.hinges = hinges;
     this.faceCount = index.length / 3;
     const meanEdge = edges.length.reduce((sum, l) => sum + l, 0) / edges.length.length;
-    this.selfDistance = Math.min(2 * fabric.thickness, MESH_SHARE * meanEdge);
+    this.selfDistance = Math.min(fabric.layerGap ?? 2 * fabric.thickness, MESH_SHARE * meanEdge);
     this.touched = new Float64Array(this.count);
     this.crevice = this.selfDistance / 2 + fabric.thickness;
     this.underfoot = 2 * fabric.thickness + (2 * layers - 1) * this.selfDistance;

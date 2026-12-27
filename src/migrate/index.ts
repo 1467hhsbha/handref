@@ -3,6 +3,7 @@ import type { ClothRecord } from '../garment/clothArchive';
 import { CALM, type WindState } from '../garment/Wind';
 import { HALVES, type Half } from '../torso/figures';
 import type { Settings } from '../settings';
+import { hasPose, standingPose } from '../garment/poses';
 import { torsoAnglesById } from '../torso/presets';
 import { recutBottom } from './bottoms';
 import { rewriteCloths, rewriteSettings } from './rewrite';
@@ -40,12 +41,27 @@ function fixedStiffness(kind: GarmentKind, tuning: FabricTuning): boolean {
   return true;
 }
 
+/** 布形存档里的姿势同样换（见 ownPoses），角度随后由 presetAngles 更新。返回是否有改动 */
+function ownRecordPose(record: ClothRecord): boolean {
+  const { presetId, options: { kind } } = record;
+  if (!presetId || hasPose(kind, presetId)) return false;
+  record.presetId = standingPose(kind);
+  return true;
+}
+
 /** 布形存档同时记着预设和它的角度：预设调整后换成现在的角度，手臂才不会插进身体。返回是否有改动 */
 function presetAngles(record: ClothRecord): boolean {
   if (!record.presetId) return false;
   const angles = torsoAnglesById(record.presetId);
   if (angles.every((a, i) => a === record.angles[i])) return false;
   record.angles = [...angles];
+  return true;
+}
+
+/** 各件衣服能摆的姿势原来按上下身分，现在各有各的：摆不了的换成它的站姿。返回是否有改动 */
+function ownPoses(worn: Settings['garment'][Half]): boolean {
+  if (typeof worn.pose !== 'string' || hasPose(worn.kind, worn.pose)) return false;
+  worn.pose = standingPose(worn.kind);
   return true;
 }
 
@@ -74,8 +90,8 @@ function windPerGarment(garment: OldWind): boolean {
  */
 export async function migrateStoredData(): Promise<void> {
   const results = await Promise.allSettled([
-    rewriteSettings(({ garment }) => [...HALVES.map((half) => savedPose(garment[half])), sleevePosition(garment), windPerGarment(garment), newGarments(garment), ...GARMENT_KINDS.map((kind) => fixedStiffness(kind, garment.tuning[kind]))].includes(true)),
-    rewriteCloths((record) => [wristAngles(record.angles), sleevePosition(record.options, record.options.kind === 'shirt'), fixedStiffness(record.options.kind, record.options.tuning), presetAngles(record), recutBottom(record)].includes(true)),
+    rewriteSettings(({ garment }) => [...HALVES.map((half) => savedPose(garment[half])), ...HALVES.map((half) => ownPoses(garment[half])), sleevePosition(garment), windPerGarment(garment), newGarments(garment), ...GARMENT_KINDS.map((kind) => fixedStiffness(kind, garment.tuning[kind]))].includes(true)),
+    rewriteCloths((record) => [wristAngles(record.angles), sleevePosition(record.options, record.options.kind === 'shirt'), fixedStiffness(record.options.kind, record.options.tuning), ownRecordPose(record), presetAngles(record), recutBottom(record)].includes(true)),
   ]);
   // 浏览器禁用站点存储或记录损坏时，仍允许打开工具
   for (const r of results) if (r.status === 'rejected') console.warn('无法迁移 HandRef 本地数据', r.reason);

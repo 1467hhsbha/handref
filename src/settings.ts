@@ -11,7 +11,8 @@ import {
   applyTorsoPreset, createInitialState, type AppState, type Store,
 } from './state';
 import { TORSO_LOWER, TORSO_UPPER, type TorsoAngles } from './torso/joints';
-import { TORSO_PRESETS, presetSeat } from './torso/presets';
+import { GARMENT_POSES } from './garment/poses';
+import { presetSeat } from './torso/presets';
 
 export const STORAGE_KEY = 'handref.settings';
 const SIDES = ['left', 'right'] as const;
@@ -39,8 +40,8 @@ function capturePose(s: Readonly<AppState>): Pose {
 
 function captureGarment({ garment }: Readonly<AppState>): Settings['garment'] {
   const { upperFigure, fit, sleeve, pleatedLength, tuning, wind, unbuttoned, upper, lower } = garment;
-  const poseOf = ({ presetId, angles }: typeof upper | typeof lower) => presetId ?? angles.slice();
-  return { upperFigure, fit, sleeve, pleatedLength, tuning, wind, unbuttoned, upper: { kind: upper.kind, pose: poseOf(upper) }, lower: { kind: lower.kind, pose: poseOf(lower), seat: lower.presetId ? undefined : lower.seat?.id } };
+  const worn = ({ kind, presetId, angles, seat }: typeof upper | typeof lower) => ({ kind, pose: presetId ?? angles.slice(), seat: presetId ? undefined : seat?.id });
+  return { upperFigure, fit, sleeve, pleatedLength, tuning, wind, unbuttoned, upper: worn(upper), lower: worn(lower) } as Settings['garment'];
 }
 
 const live = (s: Readonly<AppState>) => s.source === 'camera' && !s.tracking.frozen;
@@ -71,8 +72,8 @@ function inRange(value: number, { min, max }: { min: number; max: number }): boo
   return Number.isFinite(value) && value >= min && value <= max;
 }
 
-function validPose(pose: string | number[], presets: readonly { id: string }[], lower: readonly number[], upper: readonly number[]): boolean {
-  if (typeof pose === 'string') return presets.some(({ id }) => id === pose);
+function validPose(pose: string | number[], presets: readonly string[], lower: readonly number[], upper: readonly number[]): boolean {
+  if (typeof pose === 'string') return presets.includes(pose);
   return Array.isArray(pose) && pose.length === lower.length &&
     pose.every((a, i) => Number.isFinite(a) && a >= lower[i] && a <= upper[i]);
 }
@@ -86,11 +87,11 @@ function validWind(w: WindState | undefined): boolean {
 }
 
 function validGarment(g: Settings['garment']): boolean {
-  if (g.lower.seat !== undefined && (typeof g.lower.pose === 'string' || !presetSeat(g.lower.seat))) return false;
+  if (HALVES.some((half) => g[half].seat !== undefined && (typeof g[half].pose === 'string' || !presetSeat(g[half].seat!)))) return false;
   return (g.pleatedLength === null || (Number.isInteger(g.pleatedLength) && inRange(g.pleatedLength, PLEATED_LENGTH))) &&
     Number.isInteger(g.unbuttoned) && g.unbuttoned >= 0 && g.unbuttoned < 2 ** SHIRT_BUTTONS &&
     UPPER_FIGURES.includes(g.upperFigure) && SHIRT_FITS.includes(g.fit) && inRange(g.sleeve, SLEEVE_LENGTH) && GARMENT_KINDS.every((kind) => validTuning(g.tuning?.[kind]) && validWind(g.wind?.[kind])) &&
-    HALVES.every((half) => (KINDS[half] as readonly string[]).includes(g[half].kind) && validPose(g[half].pose, TORSO_PRESETS[half], TORSO_LOWER, TORSO_UPPER));
+    HALVES.every((half) => (KINDS[half] as readonly string[]).includes(g[half].kind) && validPose(g[half].pose, GARMENT_POSES[g[half].kind], TORSO_LOWER, TORSO_UPPER));
 }
 
 function validFraming(f: Framing): boolean {
@@ -103,7 +104,7 @@ function valid(s: Settings): boolean {
   const { pose, shading, light, view } = s;
   const poses = SUBJECTS.includes(pose.subject) && (pose.handsMode === 'single' || pose.handsMode === 'both') &&
     SIDES.includes(pose.singleSide) && SIDES.includes(pose.editSide) &&
-    SIDES.every((side) => validPose(pose[side], POSE_PRESETS, ANGLE_LOWER, ANGLE_UPPER));
+    SIDES.every((side) => validPose(pose[side], POSE_PRESETS.map(({ id }) => id), ANGLE_LOWER, ANGLE_UPPER));
   const material = SHADING_MODES.includes(shading.mode) && SKIN_TONES.includes(shading.skinTone) &&
     (shading.toonSteps === 2 || shading.toonSteps === 3) && typeof shading.lineShade === 'boolean' &&
     inRange(shading.lineWidth, RANGES.lineWidth) && inRange(shading.lineThreshold, RANGES.lineThreshold) &&
@@ -134,7 +135,7 @@ export function loadSettings(locale: Locale, read = () => localStorage.getItem(S
       const { kind, pose: worn, seat } = settings.garment[half];
       Object.assign(state.garment[half], { kind });
       if (typeof worn === 'string') applyTorsoPreset(state, half, worn);
-      else Object.assign(state.garment[half], { angles: worn, presetId: null, seat: half === 'lower' && seat ? presetSeat(seat) : null });
+      else Object.assign(state.garment[half], { angles: worn, presetId: null, seat: seat ? presetSeat(seat) : null });
     }
     for (const side of SIDES) {
       const value = pose[side];

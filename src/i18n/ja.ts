@@ -116,6 +116,8 @@ export const ja: Messages = {
       simulation: '布のシミュレーションが停止しました。もう一度試しても解決しない場合は、診断情報を作者にお送りください。',
     },
     browserAdvice: '最新版の Chrome、Edge、Safari をお試しください。iPad では iPadOS 26 以降の Safari をお使いください。端末とグラフィックスドライバーも WebGPU に対応している必要があります。',
+    androidAdvice: 'Android では最新版の Edge をお使いください。端末も WebGPU に対応している必要があります。',
+    downloadEdge: 'Edge をダウンロード',
     retry: '再試行',
     copy: '診断情報をコピー',
     copied: 'コピーしました',
@@ -137,7 +139,7 @@ export const ja: Messages = {
       lower: '膝をドラッグすると太ももが、足首をドラッグするとすねが動きます。つま先を動かすと足の角度を調整できます。足首を選び、赤い弧で膝を曲げ伸ばしし、緑の弧で左右に振ります。座った姿勢では椅子の高さは変わりません。',
     },
     presets: {
-      stand: '立つ', akimbo: '腰に手', hold: '物を持つ', reach: '前に伸ばす', raise: '手を上げる', twist: 'ひねる',
+      standClasped: '立つ', seizaHands: '正座', sideSitHands: '横座り', stand: '立つ', bow: '拱手の礼', akimbo: '腰に手', hold: '物を持つ', reach: '前に伸ばす', raise: '手を上げる', twist: 'ひねる',
       upright: '立つ', sit: '横座り', kneesTogether: '膝を揃える', squat: 'しゃがむ', wSit: 'ぺたんこ座り', seiza: '正座',
     },
     parts: { trunk: '胴体', 'arm-right': '右腕', 'arm-left': '左腕', 'leg-right': '右脚', 'leg-left': '左脚' },
