@@ -11,6 +11,8 @@ import type { SkinnedMeshData } from './human';
 
 /** 显示的网格比拟合的表面往里收这么多（米）：基本形贴不紧的地方也不会穿出衣服。脚和手露在外面，不收：手的基本形改为往外包这么多（body.ts） */
 export const INSET = 0.003;
+/** 内收量重新量几遍：两腿之间这样的凹处，沿法线收进去的比露出来的少，一遍收不到位 */
+const INSET_ROUNDS = 4;
 /** 数据文件中各数的小数位（0.1 毫米） */
 const DIGITS = 4;
 
@@ -39,23 +41,26 @@ class BlobReader {
 }
 
 /**
- * 在所有预设中量一次实际蒙皮后的外露量。固定内收量覆盖不了大腿根等局部曲面，
- * 只在有需要的顶点沿静姿法线进一步内收，保留手、脚与人台上沿（top）。
+ * 量出所有预设里实际蒙皮后的外露量。固定内收量覆盖不了大腿根等局部曲面，
+ * 只在有需要的顶点沿静姿法线进一步内收，直到离表面不少于 INSET，保留手、脚与人台上沿（top）。
  */
 export function geometryOf({ positions, normals, index, joints, weights }: SkinnedMeshData, figure: Figure, poses: TorsoAngles[], top: Cut): BufferGeometry {
   const skin = new LinearBlendSkin(restFrames(figure), joints, weights);
   const body = new BodyShape(figure);
   const depth = new Float32Array(positions.length / 3).fill(INSET);
   const point = new Float32Array(3), rest = new Vector3();
-  for (const angles of poses) {
-    const frames = torsoForwardKinematics(torsoPoseFromAngles(angles, createTorsoPose()), createFrames(figure));
-    skin.setPose(frames);
-    body.setPose(frames);
-    for (let v = 0; v < depth.length; v++) {
-      const o = v * 3;
-      skin.apply(v, positions[o], positions[o + 1], positions[o + 2], false, point, 0);
-      if (rest.fromArray(positions, o).sub(top.point).dot(top.normal) < -INSET) {
-        depth[v] = Math.max(depth[v], body.distance(point[0], point[1], point[2]) + INSET);
+  for (let round = 0; round < INSET_ROUNDS; round++) {
+    const from = depth.slice();
+    for (const angles of poses) {
+      const frames = torsoForwardKinematics(torsoPoseFromAngles(angles, createTorsoPose()), createFrames(figure));
+      skin.setPose(frames);
+      body.setPose(frames);
+      for (let v = 0; v < depth.length; v++) {
+        const o = v * 3;
+        if (rest.fromArray(positions, o).sub(top.point).dot(top.normal) >= -INSET) continue;
+        const [x, y, z] = [0, 1, 2].map((k) => positions[o + k] - normals[o + k] * from[v]);
+        skin.apply(v, x, y, z, false, point, 0);
+        depth[v] = Math.max(depth[v], from[v] + body.distance(point[0], point[1], point[2]) + INSET);
       }
     }
   }

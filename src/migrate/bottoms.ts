@@ -1,8 +1,10 @@
 import type { CutOutline } from '../garment/cut';
 import { bindPoint } from '../garment/panelMesh';
 import { buildGarment, patternId, type GarmentMesh } from '../garment/pattern';
-import { garmentSpec } from '../garment/garments';
+import { garmentSpec, sizedGarment, type GarmentKind } from '../garment/garments';
 import type { ClothRecord } from '../garment/clothArchive';
+import { lowerFigure, type LegData } from '../torso/figures';
+import releasedLegs from './releasedLegs.json';
 
 type Point = [number, number];
 
@@ -59,46 +61,56 @@ function panelTriangles({ cut, panel }: GarmentMesh): number[][] {
 }
 
 /**
- * 同一件衣服换了网格疏密：新网格的每个点找到旧裁片上的同一处，取那里的位置。
- * 曲面上的版片展平后，形状随疏密略有不同（腰头差两厘米多），不能直接拿纸样坐标去对
+ * 同一件衣服换了网格：新网格的每个点找到旧裁片上的同一处，取那里的位置。
+ * 曲面上的版片展平后，形状随疏密、人台略有不同（腰头差两厘米多），不能直接拿纸样坐标去对
  */
 function resampleCloth(from: GarmentMesh, to: GarmentMesh, particles: Float32Array): Float32Array {
   const old = panelTriangles(from), out = new Float32Array(to.positions.length);
+  const x = (corner: number, k: number) => particles[3 * from.cut.vertex[corner] + k];
   panelTriangles(to).forEach((triangles, p) => {
-    const outline = to.sheet.outlines[p], rim = matchOutline(from.sheet.outlines[p], outline);
     const vertices = [...new Set(triangles)].sort((a, b) => a - b);
+    // 布点和连法都没变的一片（百褶裙的裙身）一一对应
+    const shift = Math.min(...new Set(old[p])) - vertices[0];
+    if (triangles.length === old[p].length && triangles.every((c, i) => c + shift === old[p][i])) {
+      for (const c of vertices) for (let k = 0; k < 3; k++) out[3 * to.cut.vertex[c] + k] = x(c + shift, k);
+      return;
+    }
+    const outline = to.sheet.outlines[p], rim = matchOutline(from.sheet.outlines[p], outline);
     vertices.forEach((c, i) => {
       // 每片的顶点先是轮廓一圈
       const [u, v] = rim[i] ?? carry(outline.points, rim, to.cut.uv[2 * c], to.cut.uv[2 * c + 1]);
       const at = bindPoint(old[p], from.cut.uv, u, v);
-      for (let k = 0; k < 3; k++) {
-        const x = (corner: number) => particles[3 * from.cut.vertex[corner] + k];
-        out[3 * to.cut.vertex[c] + k] = at.wa * x(at.a) + at.wb * x(at.b) + at.wc * x(at.c);
-      }
+      for (let k = 0; k < 3; k++) out[3 * to.cut.vertex[c] + k] = at.wa * x(at.a, k) + at.wb * x(at.b, k) + at.wc * x(at.c, k);
     });
   });
   return out;
 }
 
 /** 西裤的网格边长原来是这么多（米），布点多一倍 */
-const OLD_TROUSERS_CELL = 0.012;
-/** 那时网格的点数。转换过的存档凭它跳过，不必每次打开网页都做一遍网格 */
-const OLD_TROUSERS_VERTICES = 6781;
+const RELEASED_TROUSERS_CELL = 0.012;
+/** 那时网格的点数。转换过的存档凭它跳过，不必每次打开网页都重做一遍网格；百褶裙的点数随裙长变，做得也快，不设 */
+const RELEASED_VERTICES: Partial<Record<GarmentKind, number>> = { skirt: 5613, trousers: 6781 };
 
-/** 两种疏密的西裤网格。遇到旧存档才做，且只做一次 */
-let trousers: ReturnType<typeof trousersMeshes> | undefined;
-function trousersMeshes() {
-  const spec = garmentSpec('trousers', 'regular', 'female');
-  const from = buildGarment({ ...spec, cell: OLD_TROUSERS_CELL }), to = buildGarment(spec);
-  return { from, to, old: patternId(from), current: patternId(to) };
+type OldBottom = Pick<ClothRecord, 'options' | 'shape'>;
+type Sized = Pick<OldBottom['options'], 'kind' | 'pleatedLength'>;
+
+const specOf = ({ kind, pleatedLength }: Sized) => sizedGarment(garmentSpec(kind, 'regular', 'female'), pleatedLength);
+
+/** 1.3.2 及以前的下装：裁在大腿根鼓出一圈的旧人台上（releasedLegs.json），西裤的网格更密 */
+export function releasedBottom(options: Sized): GarmentMesh {
+  const spec = specOf(options);
+  return buildGarment(options.kind === 'trousers' ? { ...spec, cell: RELEASED_TROUSERS_CELL } : spec, lowerFigure(releasedLegs as LegData, releasedLegs.support));
 }
 
-/** 西裤的布点减半：旧布形换到新网格上，褶子的位置不变。返回是否有改动 */
-export function coarserTrousers({ options, shape }: Pick<ClothRecord, 'options' | 'shape'>): boolean {
-  if (options.kind !== 'trousers' || shape.particles.length !== 3 * OLD_TROUSERS_VERTICES) return false;
-  const { from, to, old, current } = (trousers ??= trousersMeshes());
-  if (shape.pattern !== old) return false;
+/** 下装改裁在现在的人台上：旧布形换到新网格，褶子的位置不变。返回是否有改动 */
+export function recutBottom({ options, shape }: OldBottom): boolean {
+  if (!['pleated', 'skirt', 'trousers'].includes(options.kind)) return false;
+  const vertices = RELEASED_VERTICES[options.kind];
+  if (vertices && shape.particles.length !== 3 * vertices) return false;
+  const from = releasedBottom(options);
+  if (shape.pattern !== patternId(from)) return false;
+  const to = buildGarment(specOf(options));
   shape.particles = resampleCloth(from, to, shape.particles);
-  shape.pattern = current;
+  shape.pattern = patternId(to);
   return true;
 }
