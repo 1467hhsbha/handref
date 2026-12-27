@@ -30,9 +30,11 @@ export const PATTERN_ANGLES = torsoAnglesFromSpec({ both: { shoulder: { sideways
 const posed = (figure: Figure, angles: TorsoAngles) => torsoForwardKinematics(torsoPoseFromAngles(angles, createTorsoPose()), createFrames(figure));
 export const patternFrames = perFigure((figure) => posed(figure, PATTERN_ANGLES));
 
+/** 这件衣服穿在哪个人台上 */
+const wearer = (spec: GarmentSpec): Figure => (spec.half === 'upper' ? FIGURES.upper[spec.figure] : FIGURES.lower);
+
 /** 这件衣服在什么姿态下打版：和服的袖子是平的口袋，双臂抬平才挂得上；裹裙把两条腿裹在一起，先并拢 */
-export function bindFrames(spec: GarmentSpec): TorsoFrames {
-  const figure = spec.half === 'upper' ? FIGURES.upper[spec.figure] : FIGURES.lower;
+export function bindFrames(spec: GarmentSpec, figure = wearer(spec)): TorsoFrames {
   if (spec.style === 'robe' || spec.style === 'openRobe') return posed(figure, torsoAnglesFromSpec({ both: { shoulder: { sideways: spec.arms } } }));
   if (spec.style === 'wrap') return posed(figure, standingAngles(figure));
   return patternFrames(figure);
@@ -100,9 +102,8 @@ export const TETHER = 0.12;
  *   2. 缝合（panelMesh.ts）：每条线按网格边长等距取点，相邻两片共用；平裁直接在纸样上剖分，立裁先展平，得到布料的静止形状（ClothSolver）；
  *   3. 蒙皮权重、锚点、离人台的距离，与翻领、纽扣、皮带。
  */
-export function buildGarment(spec: GarmentSpec): GarmentMesh {
-  const figure = spec.half === 'upper' ? FIGURES.upper[spec.figure] : FIGURES.lower;
-  const bind = bindFrames(spec);
+export function buildGarment(spec: GarmentSpec, figure = wearer(spec)): GarmentMesh {
+  const bind = bindFrames(spec, figure);
   const body = new BodyShape(figure).setPose(bind);
   if (spec.half === 'upper') {
     if (spec.style === 'robe') return buildRobe(spec, figure, body, bind);
@@ -116,7 +117,10 @@ export function buildGarment(spec: GarmentSpec): GarmentMesh {
     const seat = beltSeat(band, waistChart(spec.waist, body));
     const belt = buildBelt({ ...band, girth: seatGirth(seat) }, seat, body);
     const sheet = layOut([...sewn.panels, belt], quilting);
-    return { figure, bind, cell, ...join(sewn), ...fitted(sewn.points, body), sheet, ...PLAIN, belt };
+    // 裤腰固定在腰上，只跟着躯干走：按远近分到大腿的权重，深屈髋时会把它转进肚子里
+    const { trunk, all } = body.parts;
+    const binding = Float64Array.from(sewn.points, (_, v) => (sewn.pinned.has(v) ? trunk : all));
+    return { figure, bind, cell, ...join(sewn), ...fitted(sewn.points, body, binding), sheet, ...PLAIN, belt };
   }
   const { hang, skirt, ...sewn } = buildSkirt(spec, body);
   const sheet = layOut(sewn.panels, quilting);

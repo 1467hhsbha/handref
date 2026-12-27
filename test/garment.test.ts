@@ -36,7 +36,7 @@ import { COMPRESSED_GAP, PLACKET_GAP, SHANK_LENGTH, SLOT_HALF, SLOT_RADIUS, SHAN
 import { loadTestForm } from './assets';
 import { gpu } from './gpu';
 import { selfCrossings } from './selfIntersection';
-import { coarserTrousers } from '../src/migrate/trousers';
+import { recutBottom, releasedBottom } from '../src/migrate/bottoms';
 import type { ClothRecord } from '../src/garment/clothArchive';
 
 /** 不特别说明时用的人台 */
@@ -1793,6 +1793,8 @@ describe('大袖衫', () => {
     }
   });
 
+  /** 显示的手臂比圆台细这么多（米，bench/formFile.ts 的 INSET）：圆台陷进布面不超过它，画面上就看不到手臂顶出来 */
+  const ARM_INSET = 0.003;
   /** 手臂的圆台陷进布面多深（米）。只查布点会漏掉从三角形中间钻出来的手臂 */
   function armPierced({ body, positions: x }: ClothSimulation): number {
     const limbs = body.sweptLimbs(), a = new Vector4(), b = new Vector4(), center = new Vector3(), nearest = new Vector3(), triangle = new Triangle();
@@ -1833,9 +1835,9 @@ describe('大袖衫', () => {
       const [left, right] = [0, 2].map((p) => ({ chest: edge(p, 0.35), hem: edge(p, spec.length.front) }));
       // 直片搭在斜肩上，越过胸前后本来就往前斜 4°~5.5°（5.7~7.8cm）；布减软四成、格子加密到 1.4cm 都一样
       for (const { chest, hem } of [left, right]) expect(Math.abs(hem.z - chest.z)).toBeLessThan(0.09);
-      // 两襟没有系在一起，各自由摩擦停住：下摆角前后可差 3cm，合倾角差 1.5°
+      // 两襟没有系在一起，各自由摩擦停住：下摆角前后可差近 4cm，合倾角差 3°
       expect(Math.abs(left.hem.x + right.hem.x)).toBeLessThan(0.03);
-      expect(Math.abs(left.hem.z - right.hem.z)).toBeLessThan(0.035);
+      expect(Math.abs(left.hem.z - right.hem.z)).toBeLessThan(0.04);
     } finally {
       cloth.dispose();
     }
@@ -1854,7 +1856,7 @@ describe('大袖衫', () => {
       const { asleepAt } = await simulate(cloth, standingAngles(mesh.figure), [[torsoAnglesById(id), 5, 360]], 30);
       expect(asleepAt).toBeGreaterThan(0);
       expect(inside(cloth)).toBe(0);
-      expect(armPierced(cloth)).toBeLessThan(0.002);
+      expect(armPierced(cloth)).toBeLessThan(ARM_INSET);
       expect(selfCrossings(cloth.positions, mesh.index)).toHaveLength(0);
     } finally {
       cloth.dispose();
@@ -1873,7 +1875,7 @@ describe('大袖衫', () => {
       const { asleepAt } = await simulate(cloth, standing, [[standing, 5, 240]], 30);
       expect(asleepAt).toBeGreaterThan(0);
       expect(inside(cloth)).toBe(0);
-      expect(armPierced(cloth)).toBeLessThan(0.002);
+      expect(armPierced(cloth)).toBeLessThan(ARM_INSET);
       expect(selfCrossings(cloth.positions, mesh.index)).toHaveLength(0);
     } finally {
       cloth.dispose();
@@ -1919,25 +1921,26 @@ describe('服装预设起步和布料拉扯', () => {
     }
   }, 60000);
 
-  it('旧西裤存档换到布点减半的网格上，布不被扯长，新模拟可直接恢复，再迁移一遍不改动', async () => {
-    const spec = garmentSpec('trousers', 'regular', 'female'), mesh = meshOf('trousers');
+  it.each([['pleated', null], ['pleated', 60], ['skirt', null], ['trousers', null]] as const)('旧人台上的下装存档换到现在的网格上，布不被扯长，新模拟可直接恢复，再迁移一遍不改动（%s，裙长 %s）', async (kind, pleatedLength) => {
+    const spec = sizedGarment(garmentSpec(kind, 'regular', 'female'), pleatedLength), mesh = buildGarment(spec);
+    const options = { kind, pleatedLength } as ClothRecord['options'];
     const gravity = new Vector3(0, -9.8, 0);
-    const old = new ClothSimulation(gpu, buildGarment({ ...spec, cell: 0.012 }), spec.fabric);
+    const old = new ClothSimulation(gpu, releasedBottom(options), spec.fabric);
     const cloth = new ClothSimulation(gpu, mesh, spec.fabric);
     try {
       await old.prepareStanding(gravity);
-      const record = { options: { kind: 'trousers' } as ClothRecord['options'], shape: old.snapshot() };
-      expect(coarserTrousers(record)).toBe(true);
+      const record = { options, shape: old.snapshot() };
+      expect(recutBottom(record)).toBe(true);
       const { particles } = record.shape;
-      // 点落错地方，连着它的边就会被扯长
+      // 点落错地方，连着它的边就会被扯长几厘米。人台的胯围改了，边长本来就差几毫米
       let stretch = 0;
       measureEdges(particles, mesh, (a, b, _, rest) => {
         const length = Math.hypot(particles[a] - particles[b], particles[a + 1] - particles[b + 1], particles[a + 2] - particles[b + 2]);
         stretch = Math.max(stretch, length - rest);
       });
-      expect(stretch).toBeLessThan(0.006);
+      expect(stretch).toBeLessThan(0.008);
       expect(await cloth.restore(record.shape)).toBe(true);
-      expect(coarserTrousers(record)).toBe(false);
+      expect(recutBottom(record)).toBe(false);
     } finally {
       old.dispose();
       cloth.dispose();

@@ -4,8 +4,8 @@ import { CALM, type WindState } from '../garment/Wind';
 import { HALVES, type Half } from '../torso/figures';
 import type { Settings } from '../settings';
 import { torsoAnglesById } from '../torso/presets';
+import { recutBottom } from './bottoms';
 import { rewriteCloths, rewriteSettings } from './rewrite';
-import { coarserTrousers } from './trousers';
 import { wristAngles } from './wrists';
 
 /**
@@ -75,7 +75,7 @@ function windPerGarment(garment: OldWind): boolean {
 export async function migrateStoredData(): Promise<void> {
   const results = await Promise.allSettled([
     rewriteSettings(({ garment }) => [...HALVES.map((half) => savedPose(garment[half])), sleevePosition(garment), windPerGarment(garment), newGarments(garment), ...GARMENT_KINDS.map((kind) => fixedStiffness(kind, garment.tuning[kind]))].includes(true)),
-    rewriteCloths((record) => [wristAngles(record.angles), sleevePosition(record.options, record.options.kind === 'shirt'), fixedStiffness(record.options.kind, record.options.tuning), presetAngles(record), coarserTrousers(record)].includes(true)),
+    rewriteCloths((record) => [wristAngles(record.angles), sleevePosition(record.options, record.options.kind === 'shirt'), fixedStiffness(record.options.kind, record.options.tuning), presetAngles(record), recutBottom(record)].includes(true)),
   ]);
   // 浏览器禁用站点存储或记录损坏时，仍允许打开工具
   for (const r of results) if (r.status === 'rejected') console.warn('无法迁移 HandRef 本地数据', r.reason);
