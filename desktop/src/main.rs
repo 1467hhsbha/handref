@@ -8,11 +8,11 @@ use tauri::webview::{DownloadEvent, NewWindowResponse, WebviewWindowBuilder};
 #[cfg(feature = "smoke")]
 mod smoke;
 
-// Both origins serve the same embedded files. External links belong in the system browser.
+// Both origins serve the same embedded files. External links and email addresses belong in the system's own apps.
 fn navigate(url: &tauri::Url) -> bool {
     match (url.scheme(), url.host_str()) {
         ("tauri", Some("localhost")) | ("https", Some("tauri.localhost")) => true,
-        ("https", _) => {
+        ("https", _) | ("mailto", _) => {
             if let Err(error) = open::that_detached(url.as_str()) {
                 eprintln!("Unable to open link: {error}");
             }
