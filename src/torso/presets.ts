@@ -77,7 +77,7 @@ const LOWER_PRESETS: readonly TorsoPreset[] = [
     spec: {
       central: { pelvis: { flexion: -10 }, chest: { flexion: 10 } },
       right: { hip: { forward: 72.6, sideways: 9, rotation: -19.5 }, knee: { flexion: 96 }, ankle: { dorsiflexion: 11, rotation: 8.5 } },
-      left: { hip: { forward: 76, sideways: -11.5, rotation: 18.5 }, knee: { flexion: 97 }, ankle: { dorsiflexion: 10, rotation: 5 } },
+      left: { hip: { forward: 76, sideways: -11.25, rotation: 18.5 }, knee: { flexion: 97 }, ankle: { dorsiflexion: 10, rotation: 5 } },
     },
   },
   {
@@ -108,7 +108,7 @@ const LOWER_PRESETS: readonly TorsoPreset[] = [
       both: {
         hip: { forward: 66.6, sideways: 7, rotation: 55 },
         knee: { flexion: 150 },
-        ankle: { dorsiflexion: -51 },
+        ankle: { dorsiflexion: -49.5 },
       },
     },
   },
