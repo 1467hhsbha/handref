@@ -14,6 +14,9 @@ import type { GarmentMesh } from './pattern';
 const CLEARANCE = 5e-4;
 /** 落在人台里的点最多推几步 */
 const CLEAR_STEPS = 4;
+/** 坐板上的布最多推几遍；离板面差这么一点（米）就算推到了 */
+const BOARD_STEPS = 10;
+const BOARD_SLACK = 1e-5;
 /** 鼓起的布在缝线旁收平的宽度（米） */
 const SEAM_TAPER = 0.035;
 /** 鼓起的高度不超过内切球半径的这一比例：半径只量到网格的顶点，顶点之间的布可能更近 */
@@ -159,7 +162,10 @@ export class ClothSurface {
     }
   }
 
-  /** 解算网格的边跨过板角时，细分点会切进圆角。按 onBoard 相同的圆角盒和布厚求接触点。 */
+  /**
+   * 解算网格的边跨过板角时，细分点会切进圆角。按 onBoard 相同的圆角盒和布厚求接触点。
+   * 板角上一个点受顶面、侧面几处接触先后推动，后一次可能把它推回板里，要反复推到都在板外。
+   */
   private clearBoard(top: number): void {
     const { width, height, depth, round, z } = BOARD;
     const x = this.positions, radius = round + this.thickness;
@@ -168,6 +174,7 @@ export class ClothSurface {
       x[o + 1] += slope.y;
       x[o + 2] += slope.z;
     };
+    let settled = false;
     // 对边中点和三角形重心的接触，参与的顶点权重相等，沿法线移动同样的距离。
     const point = new Vector3(), other = new Vector3();
     const project = (i: number, j?: number, k?: number) => {
@@ -182,7 +189,8 @@ export class ClothSurface {
       const c = Math.abs(dz) - depth / 2 + round;
       slope.set(Math.max(a, 0), Math.max(b, 0), Math.max(c, 0));
       const d = slope.length();
-      if (d >= radius) return;
+      if (d >= radius - BOARD_SLACK) return;
+      settled = false;
       if (d > 0) slope.multiplyScalar((radius - d) / d);
       else {
         const nearest = Math.max(a, b, c);
@@ -195,16 +203,25 @@ export class ClothSurface {
       if (j !== undefined) move(j);
       if (k !== undefined) move(k);
     };
-    for (let o = 0; o < x.length; o += 3) project(o);
-    const { index } = this.loop;
-    const high = top + this.thickness, low = top - height - this.thickness;
+    // 裙子大部分离坐板很远，先挑出碰得到坐板的三角形，只反复推这些
+    const { index } = this.loop, reach = this.thickness;
+    const middle = [0, top - height / 2, z], half = [width / 2 + reach, height / 2 + reach, depth / 2 + reach];
+    const near: number[] = [];
     for (let t = 0; t < index.length; t += 3) {
       const i = 3 * index[t], j = 3 * index[t + 1], k = 3 * index[t + 2];
-      if (Math.min(x[i + 1], x[j + 1], x[k + 1]) >= high || Math.max(x[i + 1], x[j + 1], x[k + 1]) <= low) continue;
-      project(i, j);
-      project(j, k);
-      project(k, i);
-      project(i, j, k);
+      const apart = half.some((h, a) => Math.min(x[i + a], x[j + a], x[k + a]) >= middle[a] + h || Math.max(x[i + a], x[j + a], x[k + a]) <= middle[a] - h);
+      if (!apart) near.push(i, j, k);
+    }
+    for (let step = 0; step < BOARD_STEPS && !settled; step++) {
+      settled = true;
+      for (const o of near) project(o);
+      for (let t = 0; t < near.length; t += 3) {
+        const i = near[t], j = near[t + 1], k = near[t + 2];
+        project(i, j);
+        project(j, k);
+        project(k, i);
+        project(i, j, k);
+      }
     }
   }
 
