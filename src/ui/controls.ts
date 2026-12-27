@@ -218,8 +218,14 @@ export function toggleButton<T extends object>(store: Store<T>, label: ButtonLab
   return b;
 }
 
-/** 把内容作为文件下载 */
+/** 把内容作为文件下载；安卓应用里由应用存进手机 */
 export function download(blob: Blob, filename: string): void {
+  if (window.handrefFiles) {
+    const reader = new FileReader();
+    reader.onload = () => window.handrefFiles!.save(filename, blob.type, (reader.result as string).split(',')[1]);
+    reader.readAsDataURL(blob);
+    return;
+  }
   const a = h('a', { href: URL.createObjectURL(blob), download: filename });
   a.click();
   URL.revokeObjectURL(a.href);

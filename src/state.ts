@@ -11,7 +11,7 @@ import { approach } from './torso/limbRoom';
 import { figureFor, HALVES, type Figure, type Half, type UpperFigure } from './torso/figures';
 import type { TorsoAngles } from './torso/joints';
 import { presetSeat, torsoAnglesById } from './torso/presets';
-import { GARMENT_POSES, hasPose, standingPose } from './garment/poses';
+import { GARMENT_POSES, defaultPose, hasPose } from './garment/poses';
 import { limbName, torsoJoint } from './torso/skeleton';
 
 /** 画什么（画面顶部的下拉选择）：手，或穿在半身人台上的衣服（服装·上、服装·下） */
@@ -174,8 +174,8 @@ export function createInitialState(locale: Locale): AppState {
       fineTuning: false,
       pulling: false,
       held: false,
-      upper: { kind: 'shirt', ...presetPose(standingPose('shirt')), editing: null },
-      lower: { kind: 'pleated', ...presetPose(standingPose('pleated')), editing: null },
+      upper: { kind: 'shirt', ...presetPose(defaultPose('shirt')), editing: null },
+      lower: { kind: 'pleated', ...presetPose(defaultPose('pleated')), editing: null },
     },
     source: 'preset',
     tracking: { starting: null, frozen: false, timerSeconds: 5, countdown: null },
@@ -266,11 +266,11 @@ export function setScene(s: AppState, { subject, kind }: Scene): void {
   if (subject !== 'hands' && kind) alterGarment(s, (garment) => changeKind(garment[subject], kind));
 }
 
-/** 换衣服：新衣服也能摆的姿势留着，否则回到它的站姿。微调过的角度只在能摆的姿势相同的衣服之间保留 */
+/** 换衣服：特意选过、新衣服也能摆的姿势留着，否则用它的默认姿势。微调过的角度只在能摆的姿势相同的衣服之间保留 */
 function changeKind(worn: DressedHalf, kind: GarmentKind): void {
   const { presetId } = worn;
-  const kept = presetId === null ? GARMENT_POSES[kind] === GARMENT_POSES[worn.kind] : hasPose(kind, presetId);
-  Object.assign(worn, { kind }, kept ? null : presetPose(standingPose(kind)));
+  const kept = presetId === null ? GARMENT_POSES[kind] === GARMENT_POSES[worn.kind] : presetId !== defaultPose(worn.kind) && hasPose(kind, presetId);
+  Object.assign(worn, { kind }, kept ? null : presetPose(defaultPose(kind)));
 }
 
 /** 切换主体；摄像头只追踪手，切走时关闭 */

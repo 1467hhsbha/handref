@@ -58,6 +58,21 @@ if (process.argv.includes('--web')) {
   writeFileSync('../docs/images/handref.png', png(176, 8 * source.width));
 }
 
+// Android scales an icon from its own pixel size, so ship full-size images with whole-pixel cells for every density.
+if (process.argv.includes('--android')) {
+  const res = '../mobile/android/app/src/main/res/';
+  const write = (folder, name, size, cell) => {
+    mkdirSync(res + folder, { recursive: true });
+    writeFileSync(`${res}${folder}/${name}.png`, png(size, cell * source.width));
+  };
+  // The adaptive icon's canvas is 108 dp. The art fills about half, inside the launcher's safe circle.
+  for (const [density, scale, cell] of [['mdpi', 1, 3], ['hdpi', 1.5, 4], ['xhdpi', 2, 5], ['xxhdpi', 3, 8], ['xxxhdpi', 4, 11]]) {
+    write('mipmap-' + density, 'ic_launcher_foreground', 108 * scale, cell);
+  }
+  // The splash icon's canvas is 288 dp.
+  write('drawable-xxxhdpi', 'splash', 288 * 4, 28);
+}
+
 mkdirSync('icons', { recursive: true });
 writeFileSync('icons/icon.ico', windows);
 const mac = { icp4: 16, icp5: 32, icp6: 64, ic07: 128, ic08: 256, ic09: 512, ic10: 1024, ic11: 32, ic12: 64, ic13: 256, ic14: 512 };

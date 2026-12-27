@@ -214,7 +214,16 @@ describe('本地配置', () => {
     expect(await open('daxiushan', 'hold')).toEqual(['daxiushan', 'stand']);
   });
 
-  it('换衣服时，新衣服也能摆的姿势留着，摆不了的回到它的站姿', () => {
+  it('没特意选过姿势时，换上哪件就摆它的默认姿势：大袖衫作揖，浴衣双手交叠站立', () => {
+    const store = new Store(createInitialState('zh'));
+    const wear = (kind: 'shirt' | 'daxiushan' | 'yukata') => {
+      store.update((s) => setScene(s, { subject: 'upper', kind }));
+      return store.get().garment.upper.presetId;
+    };
+    expect((['daxiushan', 'yukata', 'daxiushan', 'shirt'] as const).map(wear)).toEqual(['bow', 'standClasped', 'bow', 'stand']);
+  });
+
+  it('换衣服时，特意选过、新衣服也能摆的姿势留着，否则用它的默认姿势', () => {
     const store = new Store(createInitialState('zh'));
     store.update((s) => {
       setScene(s, { subject: 'upper', kind: 'yukata' });

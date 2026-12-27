@@ -169,8 +169,26 @@ body {
   -webkit-touch-callout: default;
 }
 
+/* 顶栏下方的新版本提示，几秒后消失，只在桌面和安卓应用里出现 */
+.update-message {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 12px;
+  padding: 9px 16px;
+  white-space: nowrap;
+}
+
+.update-message a {
+  color: var(--focus);
+  text-decoration: none;
+}
+
 .toolbar,
 .viewport-notice,
+.update-message,
 .cloth-status,
 .cloth-tools {
   background: var(--panel);
@@ -673,17 +691,8 @@ button {
   box-shadow: var(--shadow-control);
 }
 
-.segmented.locale-switch {
-  height: 32px;
-  font-size: 12px;
-}
-
-.locale-switch button {
-  flex: none;
-  padding: 0 10px;
-}
-
-.top-bar .select {
+/* 场景和语言两个下拉一起靠右 */
+.top-bar .select:not(.select + .select) {
   margin-left: auto;
 }
 
@@ -1168,20 +1177,16 @@ input[type='range']:active::-webkit-slider-thumb {
 @media (max-width: 740px) {
   .top-bar { min-height: 48px; gap: 10px; padding: 0 12px; }
   .select { font-size: 12px; padding-inline: 8px 24px; }
-  .locale-switch button { padding: 0 7px; }
   .cloth-tools { top: 12px; right: 12px; }
 }
 
-/* 窄屏只显示可切换到的语言，为最长的场景名留出空间。 */
 @media (max-width: 440px) {
   .top-bar { gap: 6px; padding: 0 8px; font-size: 12px; }
   .wordmark { font-size: 15px; }
-  .locale-switch button[aria-pressed='true'] { display: none; }
 }
 
 @media (max-width: 360px) {
   .top-bar { gap: 4px; }
-  .locale-switch button { padding-inline: 4px; }
   .select { padding-inline: 6px 20px; }
 }
 

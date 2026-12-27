@@ -1,0 +1,10 @@
+{
+  "appId": "top.handref.app",
+  "appName": "HandRef",
+  "webDir": "../dist",
+  "plugins": {
+    "SystemBars": {
+      "style": "LIGHT"
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # <img src="docs/images/handref.png" width="44" height="44" alt=""> HandRef
 
-HandRef is a drawing reference for hands and clothing that runs in a browser or offline on the desktop. Pose a hand, study how fabric settles around a joint, or freeze a moving scene and draw it from several angles.
+HandRef is a drawing reference for hands and clothing that runs in a browser or offline on the desktop and Android. Pose a hand, study how fabric settles around a joint, or freeze a moving scene and draw it from several angles.
 
 [Open HandRef](https://handref.top/) · [Evaluation guide](bench/README.md) · [Models and datasets](docs/assets.md)
 
@@ -64,6 +64,24 @@ Run `npm --prefix desktop run package` to create a local build for the host plat
 
 Maintainers can run **Desktop release** from `main` in GitHub Actions. It builds Windows x64 and macOS for Apple silicon and Intel, then creates a draft release with SHA-256 checksums. Update the version in `desktop/Cargo.toml` and refresh `desktop/Cargo.lock` before a new release. Review the packages on each platform before publishing the draft.
 
+## Android app
+
+[Download the latest APK](https://github.com/moayuisuda/handref/releases/latest/download/HandRef-android.apk). It requires Android 10 or later. Clothing also requires an up-to-date Android System WebView with WebGPU, which most devices provide from Android 12.
+
+The app in `mobile/` wraps the same `dist/` with Capacitor and runs offline. It saves captures to Pictures/HandRef and keeps its own local saves. Its version comes from `desktop/Cargo.toml`, and it uses the same update check as the desktop app.
+
+Install the Android SDK (platform 36) and JDK 21, then set `ANDROID_HOME`. From the repository root, run
+
+```sh
+npm ci --prefix mobile
+npm run build
+npm --prefix mobile run debug
+```
+
+To build a release, create `mobile/android/keystore.properties` with `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`, then run `npm --prefix mobile run package`. The signed APK goes to `mobile/out/`. Keep the key and its passwords out of the repository and back them up. Android rejects an update signed with a different key.
+
+The About page links to the APK of the latest release, so every release needs one. Before publishing the desktop draft, download its `SHA256SUMS`, append the checksum of `HandRef-android.apk`, and upload both files to the draft.
+
 ## Build and verify
 
 ```sh
@@ -110,6 +128,7 @@ Choose a method based on what you want to measure.
 | [src/render](src/render) · [src/math](src/math) | Camera, lighting, shading, geometry, and fitting utilities |
 | [public](public) · [scripts](scripts) | Static assets, build tooling, and offline generation |
 | [desktop](desktop) | Tauri entry point, embedded resources, packaging, and GPU checks |
+| [mobile](mobile) | Capacitor configuration, Android project, and APK packaging |
 | [test](test) · [bench](bench) | Regression tests, recording replay, evaluation tools, and experiments |
 
 ## License

@@ -2,10 +2,8 @@ import type { Messages } from '../i18n';
 
 export const ja: Messages = {
   update: {
-    title: '新しいバージョンがあります',
-    current: '現在のバージョン',
-    later: '後で通知',
-    view: '新版を見る',
+    available: '新しいバージョン',
+    view: '見る',
   },
   app: {
     title: 'HandRef · 手のポーズと服の作画資料',
@@ -117,6 +115,7 @@ export const ja: Messages = {
     },
     browserAdvice: '最新版の Chrome、Edge、Safari をお試しください。iPad では iPadOS 26 以降の Safari をお使いください。端末とグラフィックスドライバーも WebGPU に対応している必要があります。',
     androidAdvice: 'Android では最新版の Edge をお使いください。端末も WebGPU に対応している必要があります。',
+    webviewAdvice: '端末の Android System WebView を更新してください。端末も WebGPU に対応している必要があります。',
     downloadEdge: 'Edge をダウンロード',
     retry: '再試行',
     copy: '診断情報をコピー',

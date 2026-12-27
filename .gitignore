@@ -23,6 +23,9 @@ __pycache__/
 /test/data
 /hand-tracking*.json
 
+# Android packaging
+/mobile/out/
+
 # Desktop packaging
 /desktop/out/
 /desktop/target/

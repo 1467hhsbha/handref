@@ -23,7 +23,7 @@ it('升级提醒跨重启保留，满七天重新提醒，期间的新版本不�
   let tag = 'v1.10.0';
   const fetch = vi.fn(async () => release(tag));
   vi.stubGlobal('fetch', fetch);
-  const notify = vi.fn(() => true);
+  const notify = vi.fn();
   const launch = () => createUpdateCheck('1.9.9', notify)();
   await launch();
   await launch();
@@ -41,12 +41,12 @@ it('升级提醒跨重启保留，满七天重新提醒，期间的新版本不�
   expect(notify).toHaveBeenLastCalledWith('2.0.0');
 });
 
-it('连续聚焦不并发请求，失败后可重试，保存对话框阻止的提示不算已读', async () => {
+it('连续聚焦不并发请求，失败后可重试', async () => {
   const response = Promise.withResolvers<Response>();
   const fetch = vi.fn().mockReturnValueOnce(response.promise).mockRejectedValueOnce(new TypeError('offline'))
     .mockImplementation(async () => release('v1.2.1'));
   vi.stubGlobal('fetch', fetch);
-  const notify = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  const notify = vi.fn();
   const check = createUpdateCheck('1.2.0', notify);
   const pending = check();
   await check();
@@ -54,11 +54,11 @@ it('连续聚焦不并发请求，失败后可重试，保存对话框阻止的�
   await pending;
   await check();
   expect(fetch).toHaveBeenCalledTimes(1);
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 2; i++) {
     vi.advanceTimersByTime(3_600_000);
     await check();
   }
-  expect(notify.mock.calls).toEqual([['1.2.1'], ['1.2.1']]);
+  expect(notify.mock.calls).toEqual([['1.2.1']]);
 });
 
 it('相同版本、回退、草稿、预发布和非版本标签均不提示', async () => {
@@ -70,7 +70,7 @@ it('相同版本、回退、草稿、预发布和非版本标签均不提示', a
     .mockResolvedValueOnce(release('v2.0.0-rc.1'))
     .mockResolvedValueOnce(release('v2.0.0/other'));
   vi.stubGlobal('fetch', fetch);
-  const notify = vi.fn(() => true);
+  const notify = vi.fn();
   const check = createUpdateCheck('1.10.0', notify);
   for (let i = 0; i < 6; i++) {
     await check();

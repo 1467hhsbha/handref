@@ -1,9 +1,7 @@
 export const zh = {
   update: {
-    title: '发现新版本',
-    current: '当前版本',
-    later: '稍后提醒',
-    view: '查看新版',
+    available: '新版本',
+    view: '查看',
   },
   app: {
     title: 'HandRef · 手势与服装绘画参考',
@@ -118,6 +116,7 @@ export const zh = {
     },
     browserAdvice: '请尝试使用新版 Chrome、Edge 或 Safari。iPad 请使用 iPadOS 26 或更高版本的 Safari。设备和显卡驱动也需要支持 WebGPU。',
     androidAdvice: '安卓设备请使用新版 Edge，设备也需要支持 WebGPU。',
+    webviewAdvice: '请更新手机里的 Android System WebView，设备也需要支持 WebGPU。',
     downloadEdge: '下载 Edge',
     retry: '重新检测',
     copy: '复制诊断信息',

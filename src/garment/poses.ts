@@ -2,7 +2,7 @@ import { torsoAnglesById, torsoAnglesFromSpec, type PresetId } from '../torso/pr
 import type { TorsoAngles } from '../torso/joints';
 import type { GarmentKind } from './garments';
 
-/** 至少一个，第一个是穿上时的站姿 */
+/** 至少一个，第一个是穿衣时的站姿 */
 export type PoseSet = readonly [PresetId, ...PresetId[]];
 
 const TOPS: PoseSet = ['stand', 'akimbo', 'hold', 'reach', 'raise', 'twist'];
@@ -27,6 +27,11 @@ export const GARMENT_POSES: Readonly<Record<GarmentKind, PoseSet>> = {
 
 export const hasPose = (kind: GarmentKind, id: string): boolean => (GARMENT_POSES[kind] as readonly string[]).includes(id);
 export const standingPose = (kind: GarmentKind): PresetId => GARMENT_POSES[kind][0];
+
+/** 选中这件衣服时先摆的姿势，没列出的就是站姿。衣服总是先站着穿好，再摆成它 */
+const DEFAULT_POSES: Partial<Record<GarmentKind, PresetId>> = { daxiushan: 'bow' };
+export const defaultPose = (kind: GarmentKind): PresetId => DEFAULT_POSES[kind] ?? standingPose(kind);
+
 /** 穿衣和重放预设的共同起点 */
 export const standingAngles = (kind: GarmentKind): TorsoAngles => torsoAnglesById(standingPose(kind));
 

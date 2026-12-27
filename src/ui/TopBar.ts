@@ -1,7 +1,7 @@
 import type { ArchiveAction } from '../garment/clothArchive';
 import { languages, LOCALES, MESSAGES, tr } from '../i18n';
 import { SUBJECTS, setFineTuning, type Subject, shownHalf, type AppState, type Store } from '../state';
-import { button, h, segmented, select, showWhen, toggleButton, watch } from './controls';
+import { button, h, select, showWhen, toggleButton, watch } from './controls';
 
 /** 场景和语言常驻页头，独立于可更换背景、缩放的画布。 */
 export function mountTopBar(store: Store<AppState>, header: HTMLElement, choose: (subject: Subject) => void): void {
@@ -11,12 +11,12 @@ export function mountTopBar(store: Store<AppState>, header: HTMLElement, choose:
     store.get().subject,
     choose,
   );
-  const locales = segmented(
+  const locales = select(
     store,
     LOCALES.map((locale) => ({ value: locale, label: languages[locale].name })),
-    { get: (s) => s.locale, set: (s, v) => (s.locale = v) },
+    store.get().locale,
+    (locale) => store.update((s) => { s.locale = locale; }),
   );
-  locales.classList.add('locale-switch');
   LOCALES.forEach((locale, i) => locales.children[i].setAttribute('lang', languages[locale].tag));
   watch(store, ({ locale }) => {
     const { subject, language } = MESSAGES[locale].app;

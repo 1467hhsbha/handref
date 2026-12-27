@@ -24,6 +24,7 @@
 - Both clothing modes support joint adjustment, fabric stiffness, crease sharpness and pulling the fabric with the hand tool. Wind applies only to bottoms.
 - Webcam hand tracking: MediaPipe runs locally in the browser and the model mirrors the user's hand pose live; a countdown freezes the pose for further fine-tuning. Camera video is never uploaded.
 - Capture: export the current view as PNG.
+- Android app: an APK for Android 10 or later that works offline, linked from the About pages.
 
 ## Requirements
 

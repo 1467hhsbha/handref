@@ -87,6 +87,43 @@ body {
   white-space: nowrap;
 }
 
+.about-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 16px 0 0;
+}
+
+.about-actions a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--control-height);
+  padding: 0 14px;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-control);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.about-actions a::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: var(--icon) center / contain no-repeat;
+}
+
+.about-actions .android { --icon: url('./about-icons/android.svg'); }
+.about-actions .mail { --icon: url('./about-icons/mail.svg'); }
+.about-actions .qq { --icon: url('./about-icons/qq.svg'); }
+
+.about-actions a:hover {
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+}
+
 .credits ul {
   padding-inline-start: 20px;
   font-size: 13px;

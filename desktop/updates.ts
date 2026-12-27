@@ -16,7 +16,7 @@ function newer(current: string, latest: string): boolean {
 
 // A failed request must not block the next launch. Throttle repeated focus events
 // in memory, but persist successful checks and reminders across restarts.
-export function createUpdateCheck(current: string, notify: (latest: string) => boolean) {
+export function createUpdateCheck(current: string, notify: (latest: string) => void) {
   let retryAt = 0;
   let checking = false;
   return async () => {
@@ -27,8 +27,9 @@ export function createUpdateCheck(current: string, notify: (latest: string) => b
       const checked = Number(localStorage.getItem(CHECKED));
       if (checked <= now && now - checked < DAY) return;
       retryAt = now + 60 * 60 * 1000;
+      // GitHub can take over 10 seconds from some networks. The check runs in the background, so it can wait.
       const response = await fetch(LATEST, {
-        credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', signal: AbortSignal.timeout(5000),
+        credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', signal: AbortSignal.timeout(30_000),
       });
       if (!response.ok) return;
       const release = await response.json();
@@ -38,7 +39,7 @@ export function createUpdateCheck(current: string, notify: (latest: string) => b
       const reminder = JSON.parse(localStorage.getItem(REMINDER) ?? 'null');
       const snoozed = reminder?.version === latest && now < reminder.until;
       if (newer(current, latest) && !snoozed) {
-        if (!notify(latest)) return;
+        notify(latest);
         localStorage.setItem(REMINDER, JSON.stringify({ version: latest, until: now + 7 * DAY }));
       }
       localStorage.setItem(CHECKED, String(now));
@@ -50,33 +51,19 @@ export function createUpdateCheck(current: string, notify: (latest: string) => b
   };
 }
 
-function promptUpdate(current: string, latest: string, labels: Messages['update']) {
-  const title = h('h2', { id: 'update-title' }, labels.title);
-  const later = h('button', { class: 'button', autofocus: '' }, labels.later);
-  const view = h('button', { class: 'button primary' }, labels.view);
-  const dialog = h('dialog', { class: 'app-dialog', 'aria-labelledby': title.id },
-    title, h('p', {}, labels.current + ' v' + current + ' → v' + latest), h('footer', {}, later, view));
-  later.onclick = () => dialog.close();
-  view.onclick = () => {
-    dialog.close();
-    // The native navigation handler opens external HTTPS links in the browser.
-    location.href = releases + '/tag/v' + latest;
-  };
-  dialog.onclose = () => dialog.remove();
-  document.body.append(dialog);
-  dialog.showModal();
+// A short message instead of a dialog, so it never interrupts drawing.
+function showUpdate(latest: string, labels: Messages['update']) {
+  // The native navigation handler opens external HTTPS links in the browser.
+  const view = h('a', { href: releases + '/tag/v' + latest }, labels.view);
+  const message = h('div', { class: 'update-message', role: 'status' }, labels.available + ' v' + latest, view);
+  document.querySelector('#viewport')!.append(message);
+  setTimeout(() => message.remove(), 6000);
 }
 
 export function watchForUpdates(current: string, labels: () => Messages['update']): void {
-  const available = () => !document.hidden && !document.querySelector('dialog[open]');
-  const run = createUpdateCheck(current, (latest) => {
-    // The user may have opened a save dialog while the request was in flight.
-    if (!available()) return false;
-    promptUpdate(current, latest, labels());
-    return true;
-  });
+  const run = createUpdateCheck(current, (latest) => showUpdate(latest, labels()));
   function check() {
-    if (navigator.onLine && available()) void run();
+    if (navigator.onLine && !document.hidden) void run();
   }
   window.addEventListener('focus', check);
   window.addEventListener('online', check);

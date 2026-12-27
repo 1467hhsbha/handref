@@ -2,10 +2,8 @@ import type { Messages } from '../i18n';
 
 export const en: Messages = {
   update: {
-    title: 'Update available',
-    current: 'Current version',
-    later: 'Remind me later',
-    view: 'View release',
+    available: 'New version',
+    view: 'View',
   },
   app: {
     title: 'HandRef · Hand Poses and Clothing for Artists',
@@ -117,6 +115,7 @@ export const en: Messages = {
     },
     browserAdvice: 'Try a recent Chrome, Edge or Safari. On iPad, use Safari on iPadOS 26 or later. The device and graphics driver must also support WebGPU.',
     androidAdvice: 'On Android, use a recent version of Edge. The device must also support WebGPU.',
+    webviewAdvice: 'Update Android System WebView on this device. The device must also support WebGPU.',
     downloadEdge: 'Download Edge',
     retry: 'Retry',
     copy: 'Copy diagnostics',

@@ -40,7 +40,8 @@ export function clothNotice(store: Store<AppState>, retry: () => void): HTMLElem
     }
   });
   const reason = text(store, ({ garment, locale }) => garment.failure ? MESSAGES[locale].garment.unavailable[garment.failure.reason] : '');
-  const browser = ANDROID
+  // 安卓应用用的是系统 WebView，换浏览器没有用
+  const browser = window.handrefFiles ? [text(store, tr((m) => m.garment.webviewAdvice))] : ANDROID
     ? [text(store, tr((m) => m.garment.androidAdvice)), ' ', h('a', { href: EDGE_DOWNLOAD, target: '_blank', rel: 'noopener' }, text(store, tr((m) => m.garment.downloadEdge)))]
     : [text(store, tr((m) => m.garment.browserAdvice))];
   const advice = showWhen(store, h('p', {}, ...browser),
