@@ -13,6 +13,9 @@ beforeAll(async () => {
   files = new Map(output.map(file => ['/' + file.fileName, Buffer.from(file.type === 'chunk' ? file.code : file.source)]));
 });
 
+// 关于页的安装包链接走代理，国内才下得动。它要用户点了才访问，网站本身加载不依赖它
+const APK_LINK = 'href="https://xget-5sd.pages.dev/gh/moayuisuda/handref/releases/latest/download/HandRef-android.apk"';
+
 it('整站构建可独立加载模型、运行库、布料 Worker 与字体，摄像头运行库和安装包一致', async () => {
   // 其他版本的脚本 URL 不得匹配本版本的一年缓存规则。
   const rules = files.get('/_headers').toString().trim().split('\n\n');
@@ -35,7 +38,7 @@ it('整站构建可独立加载模型、运行库、布料 Worker 与字体，�
   for (const [name, bytes] of files) {
     if (!/\.(css|js|html)$/.test(name)) continue;
     const text = bytes.toString();
-    expect(text).not.toMatch(/\b[\w-]+\.(?:pages\.dev|netlify\.app)\b/);
+    expect(text.replace(APK_LINK, '')).not.toMatch(/\b[\w-]+\.(?:pages\.dev|netlify\.app)\b/);
     if (name.endsWith('.css')) {
       for (const [, url] of text.matchAll(/url\(([^)]+\.woff2)\)/g)) expect(files.has(url)).toBe(true);
     }

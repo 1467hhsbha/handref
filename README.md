@@ -80,7 +80,7 @@ npm --prefix mobile run debug
 
 To build a release, create `mobile/android/keystore.properties` with `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`, then run `npm --prefix mobile run package`. The signed APK goes to `mobile/out/`. Keep the key and its passwords out of the repository and back them up. Android rejects an update signed with a different key.
 
-The About page links to the APK of the latest release, so every release needs one. Before publishing the desktop draft, download its `SHA256SUMS`, append the checksum of `HandRef-android.apk`, and upload both files to the draft.
+The About page links to the APK of the latest release through an Xget proxy, because direct GitHub downloads are slow in mainland China. Every release needs an APK, and the proxy can serve the previous one for up to 30 minutes. Before publishing the desktop draft, download its `SHA256SUMS`, append the checksum of `HandRef-android.apk`, and upload both files to the draft.
 
 ## Build and verify
 
