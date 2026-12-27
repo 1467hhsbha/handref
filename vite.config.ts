@@ -5,11 +5,8 @@ import { trackingAssets } from './scripts/trackingAssets.ts';
 import type { Plugin } from 'vite';
 import { configDefaults, defineConfig } from 'vitest/config';
 
-/**
- * public/ 下各文件的字节数（键为站点内路径，如 models/hand-right.glb）。
- * 下载进度据此计算：服务器压缩传输时响应里没有原始大小。
- */
-function publicFileSizes(dir = 'public'): Record<string, number> {
+/** public/ 下各文件的字节数（键为站点内路径，如 models/hand-right.glb） */
+function publicFileSizes(dir: string): Record<string, number> {
   const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
   return Object.fromEntries(
     files.map((entry) => {
@@ -17,6 +14,23 @@ function publicFileSizes(dir = 'public'): Record<string, number> {
       return [relative(dir, path).split(sep).join('/'), statSync(path).size];
     }),
   );
+}
+
+/**
+ * 把 public/ 的文件清单写进代码，下载进度据此计算：服务器压缩传输时响应里没有原始大小。
+ * 清单在读配置时生成，开发时 public/ 有变动就重启服务，否则新加的模型会被当成不存在。
+ */
+function publicFiles(): Plugin {
+  return {
+    name: 'public-files',
+    config: () => ({ define: { __PUBLIC_FILE_SIZES__: JSON.stringify(publicFileSizes('public')) } }),
+    configureServer(server) {
+      const inside = server.config.publicDir + '/';
+      server.watcher.on('all', (event, path) => {
+        if (['add', 'change', 'unlink'].includes(event) && path.split(sep).join('/').startsWith(inside)) void server.restart();
+      });
+    },
+  };
 }
 
 /** WGSL 以字符串嵌在布料 Worker 中，JS 压缩器不会处理其中的注释。 */
@@ -76,8 +90,7 @@ function assetHeaders(): Plugin {
 
 export default defineConfig({
   worker: { plugins: () => [compactWgsl()] },
-  plugins: [trackingAssets(), pageLanguage(), assetHeaders()],
-  define: { __PUBLIC_FILE_SIZES__: JSON.stringify(publicFileSizes()) },
+  plugins: [publicFiles(), trackingAssets(), pageLanguage(), assetHeaders()],
   // 构建的页面：工具与说明页（bench 等开发工具页不参与构建）
   build: {
     sourcemap: false,
