@@ -780,15 +780,15 @@ export class ClothSolver {
       merge: bind('mergeStretch', mirrored),
     } : null;
     const transport = perGroup('transport', edges.groups, edgeRanges, { value: buffers.led });
-    // 每颗扣子独占一组顶点，孔沿随外片转动。不把扣脚当成三角网格边。
+    // 每颗扣子独占两片门襟上各三行顶点，孔沿随外片转动。不把扣脚当成三角网格边。
     const fasteners = all.filter((f) => !open.has(f.button));
     let buttons: { kernel: BoundKernel; count: number } | null = null;
     if (fasteners.length) {
-      const ids = new Uint32Array(fasteners.length * 8);
+      const ids = new Uint32Array(fasteners.length * 20);
       const sizes = new Float32Array(ids.buffer);
-      fasteners.forEach(({ button, center, minus, plus, below, above }, i) => {
-        ids.set([button, center, minus, plus, below, above], 8 * i);
-        sizes.set([SLOT_HALF, SLOT_RADIUS - SHANK_RADIUS], 8 * i + 6);
+      fasteners.forEach(({ eyeRows, buttonRows }, i) => {
+        ids.set([...eyeRows, ...buttonRows].flatMap(({ center, minus, plus }) => [center, minus, plus]), 20 * i);
+        sizes.set([SLOT_HALF, SLOT_RADIUS - SHANK_RADIUS], 20 * i + 18);
       });
       buttons = { kernel: bind('solveButtons', { closures: this.buffer(ids) }), count: fasteners.length };
     }
