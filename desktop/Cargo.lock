@@ -1123,7 +1123,7 @@ dependencies = [
 
 [[package]]
 name = "handref"
-version = "1.4.2"
+version = "1.4.3"
 dependencies = [
  "open",
  "tauri",
