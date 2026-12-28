@@ -8,6 +8,13 @@ afterEach(() => {
   vi.resetModules();
 });
 
+/** 预先算好的站姿（src/garment/standing/）从磁盘读，Node 的 fetch 不认 file: 地址 */
+function serveFiles() {
+  const fetch = vi.fn(async (url: URL) => new Response(readFileSync(url)));
+  vi.stubGlobal('fetch', fetch);
+  return fetch;
+}
+
 /** 走实际 Worker 消息队列，显卡申请由各用例控制。 */
 async function worker(requestAdapter?: () => Promise<unknown>) {
   const receive = vi.fn<(response: ClothResponse) => void>();
@@ -85,6 +92,7 @@ it('标准模式均无适配器时，兼容模式能求解衬衫与百褶裙，�
 
 it('浴衣的布腰带单独成段，从整三角形处开始：起点不是整数时显卡会拒绝画这一段', async () => {
   const { instance } = await import('./webgpu');
+  serveFiles();
   const dress = await worker(() => instance.requestAdapter());
   const result = await dress(1, 'yukata');
   if (result.type !== 'dressed') throw new Error(JSON.stringify(result));
@@ -96,8 +104,7 @@ it('浴衣的布腰带单独成段，从整三角形处开始：起点不是整�
 
 it('默认面料的浴衣直接用预先算好的站姿，不再从裁片模拟', async () => {
   const { instance } = await import('./webgpu');
-  const fetch = vi.fn(async (url: URL) => new Response(readFileSync(url)));
-  vi.stubGlobal('fetch', fetch);
+  const fetch = serveFiles();
   const dress = await worker(() => instance.requestAdapter());
   const result = await dress(1, 'yukata');
   if (result.type !== 'dressed') throw new Error(JSON.stringify(result));

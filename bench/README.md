@@ -91,7 +91,7 @@ A low aligned error can still hide a reversed overlap. The [occlusion experiment
 npm run test:cloth
 ```
 
-[Garment tests](../test/garment.test.ts) build patterns and advance the simulation across multiple frames. They check fit, collisions, self-intersection, drag and release, material response, wind, and settling. [Worker tests](../test/clothWorker.test.ts) exercise device selection and garment changes.
+[Garment tests](../test/garment/) are split by subject so that Vitest runs the files in parallel. While editing, run only the affected file, for example `npx vitest run test/garment/sleeves`. The suites build patterns and advance the simulation across multiple frames. They check fit, collisions, self-intersection, drag and release, material response, wind, and settling. [Worker tests](../test/clothWorker.test.ts) exercise device selection and garment changes.
 
 The tests require a local adapter that Dawn can open. If every adapter request returns `no adapter`, check GPU access in the environment running Node.js. Browser support alone does not establish that the test process has GPU access.
 

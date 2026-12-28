@@ -13,7 +13,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:tracking": "vitest run test/HandFitter.test.ts test/HandsController.test.ts test/landmarks.test.ts",
-    "test:cloth": "vitest run test/garment.test.ts test/clothWorker.test.ts test/standing.test.ts",
+    "test:cloth": "vitest run test/garment/ test/clothWorker.test.ts test/standing.test.ts",
     "test:site": "vitest run test/site.test.mjs",
     "bench-freihand": "node scripts/bench-freihand.mjs",
     "bench-occlusion": "node scripts/bench-occlusion.mjs photos",

@@ -106,10 +106,10 @@ export default defineConfig({
       },
     },
   },
-  // 噪声测试与真实录制的双手测试要连续求解数百次，单项约 5~15 秒（随机器负载），超过 vitest 默认的 5 秒
+  // 只用来兜住卡死。布料测试单项最长约 1 分钟，各文件并行、显卡满载时再慢一倍；统一在这里定，测试里不另写
   test: {
     environment: 'node',
     exclude: [...configDefaults.exclude, '.claude/**'],
-    testTimeout: 30_000,
+    testTimeout: 240_000,
   },
 });

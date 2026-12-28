@@ -111,5 +111,5 @@ describe('连续提交', () => {
     } finally {
       cloth.dispose();
     }
-  }, 120000);
+  });
 });
