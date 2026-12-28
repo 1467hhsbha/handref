@@ -4,8 +4,8 @@ import { surfaceNets } from '../math/surfaceNets';
 import type { FabricFinish } from '../render/materials';
 import { BodyShape, jointShape } from './bodyShape';
 import type { Figure, FormName } from './figures';
-import { TORSO_JOINT_COUNT, restFrames, type TorsoFrames } from './skeleton';
-import { LinearBlendSkin } from './skinning';
+import { TORSO_JOINT_COUNT, baseName, restFrames, type TorsoFrames } from './skeleton';
+import { INFLUENCES, LinearBlendSkin } from './skinning';
 
 /** 人台的颜色与质感：浅灰的亚麻布 */
 export const DRESS_FORM_COLOR = '#b9b4ab';
@@ -37,11 +37,13 @@ export class PosedForm {
   private readonly skin: LinearBlendSkin;
   private readonly rest: Float32Array;
   private readonly posed: Float32Array;
+  private readonly snug: Float32Array;
 
   constructor(form: SkinnedForm, figure: Figure) {
     this.skin = bindForm(form, figure);
     this.rest = Float32Array.from(form.attributes.position.array);
     this.posed = new Float32Array(this.rest.length);
+    this.snug = snugness(form);
     this.geometry = new BufferGeometry().setIndex(form.index)
       .setAttribute('color', form.attributes.color)
       .setAttribute('position', new BufferAttribute(this.posed, 3));
@@ -56,8 +58,26 @@ export class PosedForm {
     body.compressThighs(rest, posed);
     geometry.attributes.position.needsUpdate = true;
     geometry.computeVertexNormals();
+    for (let k = 0; k < FIT_STEPS; k++) {
+      body.fitSkin(posed, geometry.attributes.normal.array, this.snug);
+      geometry.computeVertexNormals();
+    }
     geometry.boundingSphere = null;
   }
+}
+
+/** 贴到布底下分几步走：肩头这样鼓着的地方法线不正对碰撞体的表面，一步走不到 */
+const FIT_STEPS = 2;
+
+/** 小腿、脚和手常露在外面，保持真实人体的形状；其余部位贴到布底下，按蒙皮权重过渡 */
+const BARE: readonly string[] = ['knee', 'ankle', 'toe', 'wrist'];
+
+function snugness({ attributes: { skinIndex, skinWeight } }: SkinnedForm): Float32Array {
+  return Float32Array.from({ length: skinIndex.count }, (_, v) => {
+    let bare = 0;
+    for (let k = v * INFLUENCES; k < (v + 1) * INFLUENCES; k++) if (BARE.includes(baseName(skinIndex.array[k]))) bare += skinWeight.array[k];
+    return 1 - Math.min(bare / 255, 1);
+  });
 }
 
 function tint(geometry: BufferGeometry): BufferGeometry {

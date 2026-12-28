@@ -323,6 +323,28 @@ export class BodyShape {
   }
 
   /**
+   * 把显示网格贴到碰撞体的表面：碰撞体拟合时宁大勿小，关节处又平滑合并着鼓起，显示的表面陷在里面几毫米到一厘米多，
+   * 衣服透明时看着就没挨着身体。各点沿法线往外移，只留 INSET 不顶到布；snug 为各点贴合的程度（0～1）
+   */
+  fitSkin(posed: Float32Array, normals: ArrayLike<number>, snug: ArrayLike<number>): void {
+    for (let v = 0, i = 0; v < snug.length; v++, i += 3) {
+      if (!snug[v]) continue;
+      const x = posed[i], y = posed[i + 1], z = posed[i + 2];
+      const mask = this.nearby(x, y, z, 0);
+      const depth = mask ? this.combine(x, y, z, mask) : 0;
+      const gap = (-depth - INSET) * snug[v];
+      if (gap <= 0) continue;
+      const nx = normals[i], ny = normals[i + 1], nz = normals[i + 2];
+      // 腋下、腿根的两面相对着，中间被平滑合并填满，往外走不会接近表面：那里不动，免得两面互相穿过
+      const rise = (this.distance(x + nx * gap, y + ny * gap, z + nz * gap, mask) - depth) / gap;
+      const move = gap * MathUtils.smoothstep(rise, 0.6, 0.95);
+      posed[i] += nx * move;
+      posed[i + 1] += ny * move;
+      posed[i + 2] += nz * move;
+    }
+  }
+
+  /**
    * 手臂的圆台在这一次 setPose 前后的位置与半径，每个 16 个数：前两端、后两端，各为球心与半径。没有手臂的人台为空。
    * 弯起的手臂收进肘窝里那条缝的宽度：布夹在缝里，按原来的粗细推会和缝相争
    */
@@ -503,6 +525,9 @@ function transform(m: Float64Array, joint: number, x: number, y: number, z: numb
   );
 }
 
+
+/** 显示的人台陷在碰撞体里多深（米）：布的格子一两厘米，绷在弯曲的表面上时中间会凹进去一点 */
+const INSET = 0.0015;
 
 /** 蒙皮权重的过渡尺度（米）：与基本形的平滑合并尺度相当 */
 const SKIN_FALLOFF = 0.03;

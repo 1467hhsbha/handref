@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { garmentSpec, type BottomSpec, type TrousersSpec } from '../../src/garment/garments';
 import { BodyShape } from '../../src/torso/bodyShape';
 import { poseArrays, readPose } from '../../src/garment/clothProtocol';
-import { buildDressForm } from '../../src/torso/dressForm';
+import { PosedForm, buildDressForm } from '../../src/torso/dressForm';
 import { FIGURES, RIB_CUT, UPPER_FIGURES, type Figure } from '../../src/torso/figures';
 import { jointDofs, TORSO_DOFS, TORSO_LOWER, TORSO_UPPER, restTorsoAngles } from '../../src/torso/joints';
 import { GARMENT_POSES, standingAngles } from '../../src/garment/poses';
@@ -16,6 +16,7 @@ import { MAX_PARTS, PART, common, firstPart, meets, union, without } from '../..
 import { nearestClearance } from '../../src/torso/limbRoom';
 import { FLOOR, STOOL, standInFront, visibleStoolHeight } from '../../src/torso/stool';
 import { PELVIS, SIDES, TORSO_JOINTS, TORSO_PARENT, limbName, createFrames, interpolateFrames, torsoJoint, type TorsoFrames } from '../../src/torso/skeleton';
+import { loadTestForm } from '../assets';
 import { BODY, OUTFIT_POSES, framesOf, formSkin, specOf, meshOf } from './fixtures';
 
 const forms = [...Object.values(FIGURES.upper), FIGURES.lower, FIGURES.full];
@@ -114,6 +115,24 @@ describe('人台的关节', () => {
   it('各人台的预设姿势里手臂与身体之间、两腿之间都放得下衣服', () => {
     for (const figure of forms) {
       for (const id of posesOn(figure)) expect(Math.min(...nearestClearance(framesOf(torsoAnglesById(id), figure))), id).toBeGreaterThan(0);
+    }
+  });
+
+  it('全身人台显示的肩膀贴着布料碰撞的表面，不陷在里面，也不顶出去', async () => {
+    const figure = FIGURES.full, source = await loadTestForm('body');
+    const { position } = source.attributes, shoulder = figure.rest[torsoJoint('shoulder-left')];
+    const form = new PosedForm(source, figure), body = new BodyShape(figure);
+    for (const id of OUTFIT_POSES) {
+      form.update(body, framesOf(torsoAnglesById(id), figure));
+      const shown = form.geometry.attributes.position, depths: number[] = [];
+      for (let v = 0; v < position.count; v++) {
+        // 肩头：颈侧到三角肌外侧的上表面
+        if (position.getX(v) < 0.1 || position.getX(v) > shoulder.x + 0.06 || Math.abs(position.getY(v) - shoulder.y) > 0.04) continue;
+        depths.push(-body.distance(shown.getX(v), shown.getY(v), shown.getZ(v)));
+      }
+      depths.sort((a, b) => a - b);
+      expect(depths[depths.length >> 1], id).toBeLessThan(0.004);
+      expect(depths[0], id).toBeGreaterThan(-0.004);
     }
   });
 
