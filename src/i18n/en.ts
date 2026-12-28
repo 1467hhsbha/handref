@@ -157,6 +157,7 @@ export const en: Messages = {
       lineart: { name: 'Line art', hint: 'Outline + structure lines' },
     },
     skinTone: 'Skin',
+    seeThrough: 'See-through clothing',
     threshold: 'Shadow threshold',
     lessShadow: 'Less',
     moreShadow: 'More',

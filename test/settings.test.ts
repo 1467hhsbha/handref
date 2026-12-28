@@ -33,6 +33,7 @@ describe('本地配置', () => {
       s.shading.lineWidth = 2.5;
       s.shading.lineThreshold = 7;
       s.shading.toonSteps = 3;
+      s.shading.seeThrough = true;
       s.light.azimuth = 120;
       s.view.fov = 52;
       s.view.background = '#787878';
@@ -142,6 +143,7 @@ describe('本地配置', () => {
       for (const kind of KINDS.lower) s.garment.wind[kind] = { speed: 4, azimuth: 180 };
     });
     const old = JSON.parse(observeSettings(store, { framing })());
+    delete old.shading.seeThrough;
     delete old.garment.full;
     old.garment.sleeve = 'short';
     delete old.garment.tuning.yukata;

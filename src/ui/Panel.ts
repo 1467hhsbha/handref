@@ -482,6 +482,11 @@ function shadingSection(store: S): HTMLElement {
     showWhen(store, row(store, tr((m) => m.shading.skinTone), tones), (s) => s.shading.mode === 'skin' && s.style !== 'planar' && isHands(s)),
     showWhen(
       store,
+      toggle(store, tr((m) => m.shading.seeThrough), { get: (s) => s.shading.seeThrough, set: (s, v) => (s.shading.seeThrough = v) }),
+      isGarment,
+    ),
+    showWhen(
+      store,
       slider(
         store,
         tr((m) => m.shading.threshold),

@@ -41,6 +41,13 @@ function fixedStiffness(kind: GarmentKind, tuning: FabricTuning): boolean {
   return true;
 }
 
+/** 衣服原来都不透明。返回是否有改动 */
+function opaqueCloth({ shading }: Settings): boolean {
+  if (shading.seeThrough !== undefined) return false;
+  shading.seeThrough = false;
+  return true;
+}
+
 /**
  * 大袖衫、浴衣原来归在上装里，现在单独一类。正穿着的连同姿势搬过去，上装换回衬衫；
  * 没穿着的，套装从默认的大袖衫开始。返回是否有改动
@@ -116,7 +123,7 @@ export async function migrateStoredData(): Promise<void> {
   const results = await Promise.allSettled([
     rewriteSettings((settings) => {
       const { garment } = settings;
-      return [ownCategory(settings), ...CATEGORIES.map((category) => savedPose(garment[category])), ...CATEGORIES.map((category) => ownPoses(garment[category])), sleevePosition(garment), windPerGarment(garment as OldWind), newGarments(garment), ...GARMENT_KINDS.map((kind) => fixedStiffness(kind, garment.tuning[kind]))].includes(true);
+      return [opaqueCloth(settings), ownCategory(settings), ...CATEGORIES.map((category) => savedPose(garment[category])), ...CATEGORIES.map((category) => ownPoses(garment[category])), sleevePosition(garment), windPerGarment(garment as OldWind), newGarments(garment), ...GARMENT_KINDS.map((kind) => fixedStiffness(kind, garment.tuning[kind]))].includes(true);
     }),
     rewriteCloths((record) => [ownFigure(record), wristAngles(record.angles), sleevePosition(record.options, record.options.kind === 'shirt'), fixedStiffness(record.options.kind, record.options.tuning), ownRecordPose(record), presetAngles(record), recutBottom(record)].includes(true)),
   ]);

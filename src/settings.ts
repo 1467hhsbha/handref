@@ -106,7 +106,7 @@ function valid(s: Settings): boolean {
     SIDES.includes(pose.singleSide) && SIDES.includes(pose.editSide) &&
     SIDES.every((side) => validPose(pose[side], POSE_PRESETS.map(({ id }) => id), ANGLE_LOWER, ANGLE_UPPER));
   const material = SHADING_MODES.includes(shading.mode) && SKIN_TONES.includes(shading.skinTone) &&
-    (shading.toonSteps === 2 || shading.toonSteps === 3) && typeof shading.lineShade === 'boolean' &&
+    (shading.toonSteps === 2 || shading.toonSteps === 3) && typeof shading.lineShade === 'boolean' && typeof shading.seeThrough === 'boolean' &&
     inRange(shading.lineWidth, RANGES.lineWidth) && inRange(shading.lineThreshold, RANGES.lineThreshold) &&
     inRange(shading.notanThreshold, RANGES.notanThreshold);
   const lighting = inRange(light.azimuth, { min: -180, max: 180 }) && inRange(light.elevation, { min: -90, max: 90 }) &&

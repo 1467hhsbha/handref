@@ -1,6 +1,7 @@
-import { DoubleSide, FrontSide, type Material, type Texture, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
+import { DoubleSide, FrontSide, type Material, type Object3D, type Texture, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
 import type { AppState } from '../state';
 import { LineArtPass } from './LineArtPass';
+import { SeeThroughPass } from './SeeThroughPass';
 import type { GarmentMaterials } from '../garment/DressedForm';
 import { BELT_FINISH } from '../garment/garments';
 import { DRESS_FORM_FINISH } from '../torso/dressForm';
@@ -21,6 +22,7 @@ export type SurfaceLook = 'skin' | 'blocks' | { fabric: FabricFinish; seams: Tex
  */
 export class Shading {
   private readonly lineArt = new LineArtPass();
+  private readonly seeThrough = new SeeThroughPass();
   private readonly skin = createSkinMaterial('#f1c7a8');
   private readonly toon = { 2: createToonMaterial(2), 3: createToonMaterial(3) } as const;
   private readonly notanThreshold = { value: 0 };
@@ -77,7 +79,14 @@ export class Shading {
     return this.state.mode === 'lineart';
   }
 
-  render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera): void {
+  /** clothes 为场景里的衣服，可以显示成半透明；画面上是手时为 null */
+  render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, clothes: Object3D | null): void {
+    const draw = () => this.draw(renderer, scene, camera);
+    if (clothes && this.state.seeThrough) this.seeThrough.render(renderer, clothes, draw);
+    else draw();
+  }
+
+  private draw(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera): void {
     const { mode, lineWidth, lineThreshold, lineShade } = this.state;
     if (mode === 'lineart') {
       this.lineArt.render(renderer, scene, camera, { width: lineWidth, threshold: lineThreshold, shade: lineShade, fabric: typeof this.look === 'object' });

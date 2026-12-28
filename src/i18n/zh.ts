@@ -158,6 +158,7 @@ export const zh = {
       lineart: { name: '线稿', hint: '轮廓 + 结构线' },
     },
     skinTone: '肤色',
+    seeThrough: '衣物透明',
     threshold: '明暗阈值',
     lessShadow: '暗面少',
     moreShadow: '暗面多',

@@ -58,9 +58,10 @@ export const bodyPoint = ({ center }: Figure, p: Vector3, out: Vector3): Vector3
  *   root（人体空间 → 场景：缩放 TORSO_SCALE，人台的中心落在原点，见 scenePoint）
  *     ├ 各骨骼（人体空间中的位姿）└ 上半身人台跟随这根骨骼的一块（dressForm.ts）
  *     ├ 下半身、全身人台：按蒙皮跟随骨骼（dressForm.ts）
- *     ├ 衣服网格（连同皮带）：顶点由 Worker 算好（人体空间），再按蒙皮从那时的姿态带到当前姿态
- *     ├ 翻领：按蒙皮跟随骨骼（与衣服的领座同样的蒙皮）
- *     ├ 纽扣：每帧放到所钉的布料顶点上
+ *     ├ clothes
+ *     │  ├ 衣服网格（连同皮带）：顶点由 Worker 算好（人体空间），再按蒙皮从那时的姿态带到当前姿态
+ *     │  ├ 翻领：按蒙皮跟随骨骼（与衣服的领座同样的蒙皮）
+ *     │  └ 纽扣：每帧放到所钉的布料顶点上
  *     └ 有脚的人台脚下的圆台与坐着的凳子（torso/stool.ts）
  * 布料算得比画面慢，动作快时落后不少。上半身人台不等它，骨骼每帧摆成当前姿态（update），衣服绑定在最近一帧结果的姿态上（show），
  * 跟着骨骼走——没有落后时蒙皮是恒等变换，显示的就是模拟的结果；落后时褶子暂时是旧的，布料算到后补准。
@@ -69,6 +70,8 @@ export const bodyPoint = ({ center }: Figure, p: Vector3, out: Vector3): Vector3
 export class DressedForm {
   readonly root = new Group();
   readonly cloth: SkinnedMesh;
+  /** 穿在人台上的一切：衣服、翻领、纽扣 */
+  readonly clothes = new Group();
   /** 当前这件衣服的缝线与明线（布料材质的贴图） */
   readonly seams = new SeamTexture();
 
@@ -110,7 +113,8 @@ export class DressedForm {
     this.cloth.name = 'cloth';
     this.undress();
     this.floor.position.z = FLOOR.z;
-    this.root.add(this.cloth, this.floor, this.stool, ...this.bones);
+    this.clothes.add(this.cloth);
+    this.root.add(this.clothes, this.floor, this.stool, ...this.bones);
     this.root.scale.setScalar(TORSO_SCALE);
     this.root.name = 'dressed-form';
   }
@@ -205,7 +209,7 @@ export class DressedForm {
     this.anchors = trims.anchors;
     this.buttons = trims.buttons.length ? buttonInstances(buttonGeometry(), trims.buttons.length) : null;
     this.shanks = trims.anchors.length ? buttonInstances(new CylinderGeometry(SHANK_RADIUS, SHANK_RADIUS, 1, 12), trims.anchors.length) : null;
-    for (const mesh of [this.collar, this.buttons, this.shanks]) if (mesh) this.root.add(mesh);
+    for (const mesh of [this.collar, this.buttons, this.shanks]) if (mesh) this.clothes.add(mesh);
     this.applyMaterials();
   }
 

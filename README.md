@@ -15,7 +15,7 @@ HandRef is a drawing reference for hands and clothing that runs in a browser or 
 | Lower body | Study a pleated skirt, long skirt, trousers, or yukata skirt while standing, sitting, squatting, or kneeling. Adjust the pleated skirt length and wind. |
 | Outfits | Dress a full-length figure in a yukata or a daxiushan (an open wide-sleeved robe). Stand, bow, reach, twist, or sit, then fine-tune the arms, waist, and legs. |
 
-Orbit the model, move the light, and compare shaded, two-tone, and line art views. Drag fabric directly, let it settle, and save named garment poses locally. The browser and desktop app keep separate saves. Clearing site data removes the corresponding saves.
+Orbit the model, move the light, and compare shaded, two-tone, and line art views. Turn on see-through clothing to check how the fabric sits on the body. Drag fabric directly, let it settle, and save named garment poses locally. The browser and desktop app keep separate saves. Clearing site data removes the corresponding saves.
 
 <p>
   <img src="docs/images/shirt.png" width="49%" alt="Shirt fit, sleeve length, and buttons">

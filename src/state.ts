@@ -128,6 +128,8 @@ export interface AppState {
     /** 开始绘制结构线的表面法线夹角（度） */
     lineThreshold: number;
     lineShade: boolean;
+    /** 衣服显示成半透明，用来看里面的身体 */
+    seeThrough: boolean;
   };
   light: LightState;
   view: { fov: number; background: Background };
@@ -180,7 +182,7 @@ export function createInitialState(locale: Locale): AppState {
     },
     source: 'preset',
     tracking: { starting: null, frozen: false, timerSeconds: 5, countdown: null },
-    shading: { mode: 'skin', skinTone: SKIN_TONES[0], notanThreshold: 0.35, toonSteps: 2, lineWidth: 1.5, lineThreshold: 12, lineShade: false },
+    shading: { mode: 'skin', skinTone: SKIN_TONES[0], notanThreshold: 0.35, toonSteps: 2, lineWidth: 1.5, lineThreshold: 12, lineShade: false, seeThrough: false },
     light: { azimuth: -45, elevation: 40, intensity: 2.6, ambient: 0.5, rim: 0.2 },
     view: { fov: 35, background: BACKGROUNDS[0] },
   };

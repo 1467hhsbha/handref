@@ -347,6 +347,6 @@ export class App {
   private render(): void {
     const camera = this.rig.camera;
     this.lighting.update(camera, ORIGIN);
-    this.shading.render(this.renderer, this.scene, camera);
+    this.shading.render(this.renderer, this.scene, camera, this.showsGarment ? this.garment.model.clothes : null);
   }
 }

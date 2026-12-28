@@ -163,6 +163,7 @@ export const ja: Messages = {
       lineart: { name: '線画', hint: '輪郭線と形を表す線' },
     },
     skinTone: '肌の色',
+    seeThrough: '服を透かす',
     threshold: '明暗の境界',
     lessShadow: '影少なめ',
     moreShadow: '影多め',
