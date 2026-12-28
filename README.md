@@ -48,6 +48,8 @@ HandRef bundles the viewer, models, fonts, MediaPipe runtime, and cloth worker i
 
 The window title and About page show the installed desktop version. When online, the app checks GitHub for a newer stable release at startup or when it regains focus, at most once a day after a successful check. Dismissing the prompt silences that release for seven days. Updates are installed manually. The viewer and local saves work without a connection.
 
+When online, each launch of the desktop or Android app also loads the empty page [public/app](public/app/index.html) from handref.top in a hidden frame. Cloudflare Web Analytics counts it like any other page of the site. In the dashboard, filter by the path `/app/` and read the operating systems to see launches per app. Offline launches are not counted.
+
 The desktop app keeps its own local saves. Poses saved on the website or in the previous Electron app remain in their original profiles. Switching to Tauri does not transfer them.
 
 Install stable Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. From the repository root, after the initial `npm ci`, run

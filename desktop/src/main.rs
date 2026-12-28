@@ -12,6 +12,8 @@ mod smoke;
 fn navigate(url: &tauri::Url) -> bool {
     match (url.scheme(), url.host_str()) {
         ("tauri", Some("localhost")) | ("https", Some("tauri.localhost")) => true,
+        // The hidden page that counts launches. WKWebView reports frames here too.
+        ("https", Some("handref.top")) if url.path() == "/app/" => true,
         ("https", _) | ("mailto", _) => {
             if let Err(error) = open::that_detached(url.as_str()) {
                 eprintln!("Unable to open link: {error}");

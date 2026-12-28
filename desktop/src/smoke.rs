@@ -12,7 +12,10 @@ pub fn instrument(
     let window = window.profile_identifier(*b"HandRefTestStore");
     let phase = env::var("HANDREF_TEST_PHASE").unwrap();
     window
-        .initialization_script(format!("window.testPhase = '{phase}';"))
+        // Mark the launch as counted, so test runs stay out of the statistics.
+        .initialization_script(format!(
+            "window.testPhase = '{phase}'; sessionStorage.setItem('handref.launch.counted', '1');"
+        ))
         .on_document_title_changed(|view, title| {
             if let Some(message) = title.strip_prefix("test:") {
                 println!("{message}");
