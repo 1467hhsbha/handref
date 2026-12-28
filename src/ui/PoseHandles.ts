@@ -109,6 +109,10 @@ export class PoseHandles {
       });
     }
     window.addEventListener('blur', () => this.release());
+    // 拖动时另一根手指碰到画布不转镜头，在镜头控制器之前截获
+    canvas.addEventListener('pointerdown', (e) => {
+      if (this.drag) e.stopImmediatePropagation();
+    }, true);
     this.deselectOnClick(canvas);
     watch(store, (s) => {
       if (this.drag && (!this.visible || this.dressed.editing !== this.drag.handle.joint)) this.release();
@@ -294,11 +298,14 @@ export class PoseHandles {
     const { p } = torsoFrames(this.figure, start, this.dressed.seat);
     const at = p[handle.end].clone(), pivot = p[TORSO_PARENT[handle.end]].clone();
     const origin = this.space.toScene(this.figure, at, new Vector3());
-    const plane = new Plane().setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(new Vector3()), origin);
-    const offset = origin.clone().sub(this.pointerOn(plane, from));
-    const eye = this.space.toBody(this.figure, this.camera.position, new Vector3());
+    // 平面和指针都按按下时的镜头算：视角还在切换或滚轮缩放时，平面仍正对镜头、在镜头前方，总有交点
+    const camera = this.camera.clone();
+    const plane = new Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new Vector3()), origin);
+    const pointerOn = (e: PointerEvent) => pointerRay(this.element, camera, e).ray.intersectPlane(plane, new Vector3())!;
+    const offset = origin.clone().sub(pointerOn(from));
+    const eye = this.space.toBody(this.figure, camera.position, new Vector3());
     return (e) => {
-      const pointer = this.space.toBody(this.figure, this.pointerOn(plane, e).add(offset), new Vector3());
+      const pointer = this.space.toBody(this.figure, pointerOn(e).add(offset), new Vector3());
       const target = follow(at, pivot, eye, pointer, !isLegJoint(handle.joint));
       return reach(this.figure, handle, start, this.dressed.angles, target, this.dressed.seat);
     };
@@ -309,11 +316,6 @@ export class PoseHandles {
     if (!(e.buttons & 1)) return this.release();
     const angles = this.drag.pose(e);
     this.store.update((s) => setTorsoAngles(s, this.category, angles));
-  }
-
-  /** 指针所指的、平面上的点（场景空间）。平面正对镜头、在镜头前方，总有交点 */
-  private pointerOn(plane: Plane, e: PointerEvent): Vector3 {
-    return pointerRay(this.element, this.camera, e).ray.intersectPlane(plane, new Vector3())!;
   }
 }
 

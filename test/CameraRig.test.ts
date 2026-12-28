@@ -59,6 +59,20 @@ it.each(['mouse', 'touch'])('%s 连续越过手指和手腕，缩放画布后仍
   expect(camera.up.y).toBeCloseTo(1);
 });
 
+it('触摸被系统中断后，画布外的手指不再转动手，重新按下仍可拖动', () => {
+  const { rig, canvas, drag } = viewport();
+  const send = (target: EventTarget, type: string, pointerId: number, y: number) => {
+    target.dispatchEvent(Object.assign(new Event(type), { pointerId, pointerType: 'touch', button: 0, clientX: 100, pageX: 100, clientY: y, pageY: y }));
+    rig.update(1 / 60);
+  };
+  send(canvas, 'pointerdown', 1, 20);
+  send(canvas, 'pointercancel', 1, 20);
+  send(canvas.ownerDocument, 'pointermove', 2, 200);
+  expect(rig.camera.position.z).toBeCloseTo(1);
+  drag(300, 'touch');
+  expect(rig.camera.position.z).toBeCloseTo(-1);
+});
+
 it('手部翻转后平移不改变朝向和距离，返回正立预设时没有瞬间翻面', () => {
   const { rig, drag } = viewport();
   const { camera, target } = rig;

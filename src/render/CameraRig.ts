@@ -49,6 +49,10 @@ export class CameraRig {
   constructor(private readonly dom: HTMLElement, private readonly mode: () => 'orbit' | 'trackball') {
     this.camera.position.set(0.25, 0.12, 0.45);
     this.camera.lookAt(this.target);
+    // TrackballControls 在触摸被系统中断时不解除对整页指针移动的监听，之后手指再移动就会报错，因此重新接管。
+    dom.addEventListener('pointercancel', () => {
+      if (this.controls instanceof TrackballControls) this.takeControl();
+    });
   }
 
   /** 视角改变时调用 listener（切换视角时在到达之后） */
