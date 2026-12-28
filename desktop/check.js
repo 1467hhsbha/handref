@@ -6,7 +6,7 @@ async function garmentFrames() {
   const menu = document.querySelector('header select');
   const results = [];
   const post = Worker.prototype.postMessage;
-  for (const subject of ['upper', 'lower']) {
+  for (const subject of ['upper', 'full', 'lower']) {
     report('opening ' + subject);
     const task = Promise.withResolvers();
     Worker.prototype.postMessage = function (message, ...args) {
