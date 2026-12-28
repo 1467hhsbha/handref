@@ -1,6 +1,6 @@
 import { MathUtils } from 'three';
-import { HALVES, UPPER_FIGURES, type Half } from '../torso/figures';
-import { KINDS, PLEATED_LENGTH, DEFAULT_PLEATED_LENGTH, SHARPNESS_RANGE, SHIRT_BUTTONS, SHIRT_FITS, SLEEVE_LENGTH, STIFFNESS_RANGE, figureFixed, stiffnessFixed, type GarmentKind } from '../garment/garments';
+import { CATEGORIES, UPPER_FIGURES, type Category } from '../torso/figures';
+import { KINDS, PLEATED_LENGTH, DEFAULT_PLEATED_LENGTH, SHARPNESS_RANGE, SHIRT_BUTTONS, SHIRT_FITS, SLEEVE_LENGTH, STIFFNESS_RANGE, stiffnessFixed, type GarmentKind } from '../garment/garments';
 import { ANGLE_LOWER, ANGLE_UPPER, JOINT_DOFS, type DofKind } from '../hand/joints';
 import { POSE_PRESETS } from '../hand/presets';
 import { FINGERS, FINGER_CHAINS, JOINTS, jointIndex, type Finger } from '../hand/skeleton';
@@ -17,7 +17,7 @@ import {
   applyPreset,
   applyTorsoPreset,
   editedSide,
-  shownHalf,
+  shownCategory,
   shownSides,
   setAngle,
   setTorsoAngles,
@@ -33,7 +33,7 @@ import { WIND_FROM, WIND_SPEED } from '../garment/Wind';
 
 export interface PanelActions {
   /** 换一件衣服：它的人台可能要先下载 */
-  wear(half: Half, kind: GarmentKind): void;
+  wear(category: Category, kind: GarmentKind): void;
   toggleCamera(): void;
   pressFreeze(): void;
   /** 在 store.update 的草稿上定格当前追踪到的手 */
@@ -46,7 +46,7 @@ export interface PanelActions {
 
 type S = Store<AppState>;
 const deg = (v: number) => `${v}°`;
-const isGarment = (s: Readonly<AppState>) => shownHalf(s) !== null;
+const isGarment = (s: Readonly<AppState>) => shownCategory(s) !== null;
 const isHands = (s: Readonly<AppState>) => s.subject === 'hands';
 
 /**
@@ -58,10 +58,10 @@ export function createPanel(store: S, actions: PanelActions, cameraError: HTMLEl
     'aside',
     { class: 'panel' },
     showWhen(store, cameraSection(store, actions, cameraError), isHands),
-    ...HALVES.map((half) => showWhen(store, torsoPoseSection(store, half), (s) => s.subject === half)),
+    ...CATEGORIES.map((category) => showWhen(store, torsoPoseSection(store, category), (s) => s.subject === category)),
     showWhen(store, modelSection(store), isHands),
     showWhen(store, garmentSection(store, actions), isGarment),
-    ...HALVES.map((half) => showWhen(store, windSection(store, half), (s) => s.subject === half)),
+    ...CATEGORIES.map((category) => showWhen(store, windSection(store, category), (s) => s.subject === category)),
     showWhen(store, poseSection(store, actions), isHands),
     shadingSection(store),
     lightSection(store),
@@ -128,8 +128,8 @@ function garmentSection(store: S, actions: PanelActions): HTMLElement {
     UPPER_FIGURES.map((value) => ({ value, label: tr((m) => m.garment.figures[value]) })),
     bind((g) => g.upperFigure, (g, v) => (g.upperFigure = v)),
   );
-  const kindOf = (half: Half) =>
-    choices(store, KINDS[half].map((value) => ({ value, label: tr((m) => m.garment.kinds[value]) })), (s) => s.garment[half].kind, (kind) => actions.wear(half, kind));
+  const kindOf = (category: Category) =>
+    choices(store, KINDS[category].map((value) => ({ value, label: tr((m) => m.garment.kinds[value]) })), (s) => s.garment[category].kind, (kind) => actions.wear(category, kind));
   const fit = segmented(
     store,
     SHIRT_FITS.map((value) => ({ value, label: tr((m) => m.garment.fits[value]) })),
@@ -155,7 +155,7 @@ function garmentSection(store: S, actions: PanelActions): HTMLElement {
     SHIRT_BUTTONS,
   );
   // 这一栏只在画面上是人台时显示
-  const tuning = (s: Readonly<AppState>) => s.garment.tuning[s.garment[shownHalf(s) ?? 'upper'].kind];
+  const tuning = (s: Readonly<AppState>) => s.garment.tuning[s.garment[shownCategory(s) ?? 'upper'].kind];
   const isShirt = (s: Readonly<AppState>) => s.subject === 'upper' && s.garment.upper.kind === 'shirt';
   // 软硬按倍数的对数调节：滑杆的值是 log₂(倍数)，软一倍与硬一倍对称
   const stiffness = slider(
@@ -177,8 +177,8 @@ function garmentSection(store: S, actions: PanelActions): HTMLElement {
     { get: (s) => tuning(s).sharpness, set: (s, v) => alterGarment(s, () => (tuning(s).sharpness = v)) },
   );
   return section(store, 'garment', tr((m) => m.garment.title), [
-    ...HALVES.map((half) => showWhen(store, kindOf(half), (s) => s.subject === half)),
-    showWhen(store, row(store, tr((m) => m.garment.figure), upperFigure), (s) => s.subject === 'upper' && !figureFixed(s.garment.upper.kind)),
+    ...CATEGORIES.map((category) => showWhen(store, kindOf(category), (s) => s.subject === category)),
+    showWhen(store, row(store, tr((m) => m.garment.figure), upperFigure), (s) => s.subject === 'upper'),
     showWhen(store, group(
       row(store, tr((m) => m.garment.fit), fit),
       row(store, tr((m) => m.garment.unbutton), unbutton),
@@ -195,8 +195,8 @@ function garmentSection(store: S, actions: PanelActions): HTMLElement {
 }
 
 /** 风：风速、吹来的方向；风中的衣服一直在动，定格后停在这一刻，慢慢画 */
-function windSection(store: S, half: Half): HTMLElement {
-  const wind = (s: Readonly<AppState>) => s.garment.wind[s.garment[half].kind];
+function windSection(store: S, category: Category): HTMLElement {
+  const wind = (s: Readonly<AppState>) => s.garment.wind[s.garment[category].kind];
   const speed = slider(
     store,
     tr((m) => m.wind.speed),
@@ -225,18 +225,20 @@ function windSection(store: S, half: Half): HTMLElement {
  * 人台的姿势：预设；开启关节微调（画面底部的快捷栏）时画面上出现可拖动的关节点（PoseHandles.ts），
  * 这里显示选中关节的滑杆；拖动、选关节、滑杆改的是同一份状态
  */
-function torsoPoseSection(store: S, half: Half): HTMLElement {
+function torsoPoseSection(store: S, category: Category): HTMLElement {
   type PartKey = keyof Messages['garment']['parts'];
-  // 上半身：躯干（胸）与两臂各一组；下半身：躯干（骨盆）与两腿各一组。按人自己的左右，肢体末端没有自由度
-  const limbs = half === 'upper' ? ({ name: 'arm', joints: ARM_JOINTS } as const) : ({ name: 'leg', joints: LEG_JOINTS } as const);
+  // 躯干、每条手臂、每条腿各一组，人台没有的部位不列。按人自己的左右，肢体末端没有自由度
+  const arms = category !== 'lower', legs = category !== 'upper';
+  const limbs = [...(arms ? [{ name: 'arm', joints: ARM_JOINTS } as const] : []), ...(legs ? [{ name: 'leg', joints: LEG_JOINTS } as const] : [])];
   const parts: { id: PartKey; joints: number[] }[] = [
-    { id: 'trunk', joints: [torsoJoint(half === 'upper' ? 'chest' : 'pelvis')] },
-    ...TORSO_SIDES.map((side) => ({
-      id: `${limbs.name}-${side}` as const,
-      joints: limbs.joints.map((j) => torsoJoint(limbName(j, side))).filter((joint) => jointDofs(joint).length > 0),
-    })),
+    { id: 'trunk', joints: [...(arms ? ['chest'] : []), ...(legs ? ['pelvis'] : [])].map(torsoJoint) },
+    ...limbs.flatMap(({ name, joints }) => TORSO_SIDES.map((side) => ({
+      id: `${name}-${side}` as const,
+      joints: joints.map((j) => torsoJoint(limbName(j, side))).filter((joint) => jointDofs(joint).length > 0),
+    }))),
   ];
-  type JointKey = keyof Messages['garment']['joints'];
+  /** 肢体末端、颈没有自由度，不会列出来 */
+  type JointKey = Exclude<ReturnType<typeof baseName>, 'neck' | 'toe'>;
   const groups = parts.map(({ id, joints }) => ({
     id,
     label: text(store, tr((m) => m.garment.parts[id])),
@@ -246,26 +248,26 @@ function torsoPoseSection(store: S, half: Half): HTMLElement {
       label: text(store, tr((m) => m.garment.joints[baseName(joint) as JointKey])),
       sliders: jointDofs(joint).map(({ key, index }) =>
         angleSlider(store, tr((m) => m.garment.dofs[key]), TORSO_LOWER[index], TORSO_UPPER[index], {
-          get: (s) => s.garment[half].angles[index],
-          set: (s, v) => setTorsoAngles(s, half, s.garment[half].angles.map((a, i) => (i === index ? v : a))),
+          get: (s) => s.garment[category].angles[index],
+          set: (s, v) => setTorsoAngles(s, category, s.garment[category].angles.map((a, i) => (i === index ? v : a))),
         }),
       ),
     })),
   }));
-  const editing: Binding<AppState, number | null> = { get: (s) => s.garment[half].editing, set: (s, joint) => (s.garment[half].editing = joint) };
-  const editor = group(h('p', { class: 'hint' }, text(store, tr((m) => m.garment.fineTuneHint[half]))), ...jointEditor(store, editing, groups));
+  const editing: Binding<AppState, number | null> = { get: (s) => s.garment[category].editing, set: (s, joint) => (s.garment[category].editing = joint) };
+  const editor = group(h('p', { class: 'hint' }, text(store, tr((m) => m.garment.fineTuneHint[category]))), ...jointEditor(store, editing, groups));
   return section(store, 'pose', tr((m) => m.garment.pose), [
     // 每组姿势一排按钮，换到能摆另一组姿势的衣服时跟着换
-    ...[...new Set(KINDS[half].map((kind) => GARMENT_POSES[kind]))].map((poses) => showWhen(
+    ...[...new Set(KINDS[category].map((kind) => GARMENT_POSES[kind]))].map((poses) => showWhen(
       store,
       chips(
         store,
         poses.map((value) => ({ value, label: tr((m) => m.garment.presets[value]) })),
-        (s, id) => s.garment[half].presetId === id,
-        (s, id) => applyTorsoPreset(s, half, id),
+        (s, id) => s.garment[category].presetId === id,
+        (s, id) => applyTorsoPreset(s, category, id),
         3,
       ),
-      (s) => GARMENT_POSES[s.garment[half].kind] === poses,
+      (s) => GARMENT_POSES[s.garment[category].kind] === poses,
     )),
     showWhen(store, editor, (s) => s.garment.fineTuning),
   ]);
@@ -323,7 +325,7 @@ interface EditorGroup {
 }
 
 /**
- * 关节微调（手与上半身共用）：先选一组（手指、身体部位），再选组内的关节，只显示这个关节的自由度滑杆。
+ * 关节微调（手与人台共用）：先选一组（手指、身体部位），再选组内的关节，只显示这个关节的自由度滑杆。
  * selected：选中的关节，没有为 null；切回一组时回到它上次选中的关节
  * （选择器的文字随界面语言，由调用方给出已绑定应用 Store 的文字节点）
  */

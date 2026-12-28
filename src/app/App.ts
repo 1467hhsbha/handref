@@ -17,7 +17,7 @@ import { errorText, type LocalizedText } from '../i18n';
 import { CameraRig, type Framing } from '../render/CameraRig';
 import { Lighting } from '../render/Lighting';
 import { Shading } from '../render/Shading';
-import { applyTracking, figureWorn, freezeTracking, shownHalf, shownSides, type AppState, type Store } from '../state';
+import { applyTracking, figureWorn, freezeTracking, shownCategory, shownSides, type AppState, type Store } from '../state';
 import { HandTracker, type TrackingFrame } from '../tracking/HandTracker';
 import type { TrackingRecorder } from '../tracking/TrackingRecorder';
 import { download } from '../ui/controls';
@@ -33,11 +33,11 @@ const ORIGIN = new Vector3();
 /** 未在追踪时「回正」的方向：世界正前方 */
 const FRONT = new Vector3(0, 0, 1);
 /** 打开页面、切换主体时的初始视角 */
-const INITIAL_VIEW = { hands: 'back-34', upper: 'torso-34', lower: 'torso-34' } as const;
+const INITIAL_VIEW = { hands: 'back-34', upper: 'torso-34', lower: 'torso-34', full: 'torso-34' } as const;
 
 /**
  * 应用主体：持有渲染器与各子系统，把状态变化分发给它们，并驱动每帧更新。
- * 主体是手（单手、双手）或穿着衣服的半身人台（服装·上、服装·下），同一时刻只显示一种；摄像头只用来追踪手。
+ * 主体是手（单手、双手）或穿着衣服的人台（上装、下装、套装），同一时刻只显示一种；摄像头只用来追踪手。
  */
 export class App {
   readonly preview: WebcamPreview;
@@ -111,7 +111,7 @@ export class App {
   }
 
   private get showsGarment(): boolean {
-    return shownHalf(this.store.get()) !== null;
+    return shownCategory(this.store.get()) !== null;
   }
 
   private get initialView(): string {
@@ -133,7 +133,7 @@ export class App {
   private get garment(): GarmentController {
     if (!this.garmentController) {
       const s = this.store.get();
-      const figure = figureWorn(s, shownHalf(s)!);
+      const figure = figureWorn(s, shownCategory(s)!);
       this.garmentController = new GarmentController(figure, (name) => this.models.form(name), this.renderer.domElement, this.rig.camera, this.store, (failure) => {
         if (failure || this.store.get().garment.failure) this.store.update((s) => (s.garment.failure = failure));
       });
@@ -233,15 +233,15 @@ export class App {
   }
 
   private apply(s: Readonly<AppState>, prev: Readonly<AppState> | null): void {
-    const half = shownHalf(s);
+    const category = shownCategory(s);
     // 衣服用各自面料的材质；块面手按体块着色（顶点色）
-    if (this.handController) this.handController.group.visible = !half;
+    if (this.handController) this.handController.group.visible = !category;
     if (this.garmentController) {
-      this.garmentController.model.visible = !!half;
-      this.garmentController.drag.enabled = !!half && !s.garment.failure && s.garment.pulling;
+      this.garmentController.model.visible = !!category;
+      this.garmentController.drag.enabled = !!category && !s.garment.failure && s.garment.pulling;
     }
-    if (half) {
-      this.shading.apply(s.shading, { fabric: FINISHES[s.garment[half].kind], seams: this.garment.model.seams });
+    if (category) {
+      this.shading.apply(s.shading, { fabric: FINISHES[s.garment[category].kind], seams: this.garment.model.seams });
       this.garment.setMaterials(this.shading.garmentMaterials);
       this.garment.sync(s);
     } else {
@@ -264,14 +264,14 @@ export class App {
     // 手的数量、摆放变化，或换了人台的预设姿势（举手、前伸等范围差别很大）时，保持视线方向重新取景
     if (prev.subject !== s.subject) this.view(this.initialView);
     else if (prev.handsMode !== s.handsMode || prev.source !== s.source) this.reframe();
-    else if (half) {
-      const before = prev.garment[half], next = s.garment[half];
+    else if (category) {
+      const before = prev.garment[category], next = s.garment[category];
       const poseChanged = next.presetId !== null && next.presetId !== before.presetId;
       const sizeChanged = next.kind !== before.kind ||
-        (half === 'upper' && (s.garment.upperFigure !== prev.garment.upperFigure || s.garment.fit !== prev.garment.fit || s.garment.sleeve !== prev.garment.sleeve)) ||
+        (category === 'upper' && (s.garment.upperFigure !== prev.garment.upperFigure || s.garment.fit !== prev.garment.fit || s.garment.sleeve !== prev.garment.sleeve)) ||
         (next.kind === 'pleated' && s.garment.pleatedLength !== prev.garment.pleatedLength);
       // 蒙皮的人台重播第一帧立即回到站立，此后镜头由画面中实际的骨架驱动，避免叠加第二段镜头动画。
-      if (poseChanged || (sizeChanged && !this.rig.manual)) this.reframe(this.rig.framing, figureWorn(s, half).mesh !== null);
+      if (poseChanged || (sizeChanged && !this.rig.manual)) this.reframe(this.rig.framing, figureWorn(s, category).mesh !== null);
     }
   }
 
@@ -328,8 +328,8 @@ export class App {
     // 打开页面、第一次切到人台或换一件时，画面里还没有主体
     this.container.classList.toggle('loading', this.showsGarment && this.garment.preparing);
     const s = this.store.get();
-    const half = shownHalf(s);
-    if (half && s.garment[half].presetId && !this.rig.manual && this.garment.framingMoved) {
+    const category = shownCategory(s);
+    if (category && s.garment[category].presetId && !this.rig.manual && this.garment.framingMoved) {
       this.rig.follow(this.garment.framingPoints(), this.toolbarFraction);
     }
     this.rig.update(dt);

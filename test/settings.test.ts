@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { KINDS, SHIRT_BUTTONS } from '../src/garment/garments';
+import { KINDS, SHIRT_BUTTONS, type OutfitKind } from '../src/garment/garments';
 import type { WindState } from '../src/garment/Wind';
 import { migrateStoredData } from '../src/migrate';
 import { anglesById } from '../src/hand/presets';
@@ -8,8 +8,9 @@ import { loadSettings, observeSettings } from '../src/settings';
 import {
   Store, applyPreset, applyTorsoPreset, applyTracking, createInitialState, freezeTracking, setAngle, setScene, setSubject, setTorsoAngles,
 } from '../src/state';
-import { HALVES } from '../src/torso/figures';
+import { CATEGORIES } from '../src/torso/figures';
 import { TORSO_DOFS } from '../src/torso/joints';
+import { torsoAnglesById } from '../src/torso/presets';
 import { baseName } from '../src/torso/skeleton';
 
 const framing: Framing = { manual: true, position: [0.2, 0.1, 0.5], target: [0.03, 0, 0], up: [0, 1, 0] };
@@ -116,10 +117,10 @@ describe('本地配置', () => {
     expect(garment.unbuttoned).toBe(0b0010100);
   });
 
-  it.each(HALVES)('切到褶皱时关闭摄像头（%s）', (half) => {
+  it.each(CATEGORIES)('切到褶皱时关闭摄像头（%s）', (category) => {
     const state = createInitialState('zh');
     state.source = 'camera';
-    setSubject(state, half);
+    setSubject(state, category);
     expect(state.source).toBe('preset');
   });
 
@@ -137,10 +138,11 @@ describe('本地配置', () => {
       s.boniness = 0.8;
       s.garment.tuning.shirt.stiffness = 2;
       s.garment.sleeve = 0.75;
-      for (const kind of KINDS.upper) if (kind !== 'daxiushan') s.garment.wind[kind] = { ...upper };
+      for (const kind of [...KINDS.upper, 'yukata'] as const) s.garment.wind[kind] = { ...upper };
       for (const kind of KINDS.lower) s.garment.wind[kind] = { speed: 4, azimuth: 180 };
     });
     const old = JSON.parse(observeSettings(store, { framing })());
+    delete old.garment.full;
     old.garment.sleeve = 'short';
     delete old.garment.tuning.yukata;
     delete old.garment.tuning.yukataSkirt;
@@ -193,54 +195,51 @@ describe('本地配置', () => {
     }
   });
 
-  it('打开网页时把这件衣服摆不了的旧姿势换成它的站姿，摆得了的不动', async () => {
+  it('打开网页时把归在上装里的大袖衫、浴衣连同姿势搬到套装，上装换回衬衫；这件衣服摆不了的旧姿势换成站姿', async () => {
     const store = new Store(createInitialState('zh'));
     store.update((s) => setSubject(s, 'upper'));
-    const old = JSON.parse(observeSettings(store, { framing })());
-    const open = async (kind: string, pose: string) => {
-      Object.assign(old.garment.upper, { kind, pose });
+    const open = async (kind: string, pose: string | number[], seat?: string) => {
+      const old = JSON.parse(observeSettings(store, { framing })());
+      delete old.garment.full;
+      Object.assign(old.garment.upper, { kind, pose, seat });
       let saved = JSON.stringify(old);
       vi.stubGlobal('localStorage', { getItem: () => saved, setItem: (_: string, data: string) => (saved = data) });
       try {
         await migrateStoredData();
-        const { upper } = loadSettings('zh').state.garment;
-        return [upper.kind, upper.presetId];
+        const { subject, garment: { upper, full } } = loadSettings('zh').state;
+        return { subject, upper: [upper.kind, upper.presetId], full: [full.kind, full.presetId ?? full.angles, full.seat?.id] };
       } finally {
         vi.unstubAllGlobals();
       }
     };
-    expect(await open('yukata', 'stand')).toEqual(['yukata', 'standClasped']);
-    expect(await open('yukata', 'reach')).toEqual(['yukata', 'reach']);
-    expect(await open('daxiushan', 'hold')).toEqual(['daxiushan', 'stand']);
+    const outfit = (...full: unknown[]) => ({ subject: 'full', upper: ['shirt', 'stand'], full });
+    expect(await open('yukata', 'stand')).toEqual(outfit('yukata', 'standClasped', undefined));
+    expect(await open('yukata', 'reach')).toEqual(outfit('yukata', 'reach', undefined));
+    expect(await open('daxiushan', 'raise')).toEqual(outfit('daxiushan', 'stand', undefined));
+    const tuned = torsoAnglesById('sideSitHands');
+    expect(await open('yukata', tuned, 'sideSitHands')).toEqual(outfit('yukata', tuned.map((a) => expect.closeTo(a, 12)), 'sideSitHands'));
+    // 没穿套装的，上装原样留着
+    expect(await open('coat', 'twist')).toEqual({ subject: 'upper', upper: ['coat', 'twist'], full: ['daxiushan', 'bow', undefined] });
   });
 
-  it('没特意选过姿势时，换上哪件就摆它的默认姿势：大袖衫作揖，浴衣双手交叠站立', () => {
+  it('换衣服时，特意选过、新衣服也能摆的姿势留着，否则用它的默认姿势：大袖衫作揖，浴衣双手交叠站立', () => {
     const store = new Store(createInitialState('zh'));
-    const wear = (kind: 'shirt' | 'daxiushan' | 'yukata') => {
-      store.update((s) => setScene(s, { subject: 'upper', kind }));
-      return store.get().garment.upper.presetId;
+    const wear = (kind: OutfitKind, pose?: string) => {
+      store.update((s) => {
+        setScene(s, { subject: 'full', kind });
+        if (pose) applyTorsoPreset(s, 'full', pose);
+      });
+      return store.get().garment.full.presetId;
     };
-    expect((['daxiushan', 'yukata', 'daxiushan', 'shirt'] as const).map(wear)).toEqual(['bow', 'standClasped', 'bow', 'stand']);
-  });
-
-  it('换衣服时，特意选过、新衣服也能摆的姿势留着，否则用它的默认姿势', () => {
-    const store = new Store(createInitialState('zh'));
-    store.update((s) => {
-      setScene(s, { subject: 'upper', kind: 'yukata' });
-      applyTorsoPreset(s, 'upper', 'reach');
-      setScene(s, { subject: 'upper', kind: 'coat' });
-    });
-    expect(store.get().garment.upper.presetId).toBe('reach');
-    store.update((s) => {
-      setScene(s, { subject: 'upper', kind: 'yukata' });
-      applyTorsoPreset(s, 'upper', 'sideSitHands');
-    });
+    expect([wear('daxiushan'), wear('yukata'), wear('daxiushan')]).toEqual(['bow', 'standClasped', 'bow']);
+    wear('yukata', 'sideSitHands');
     // 坐姿和坐在什么上面都要能存下来
-    const reopened = loadSettings('zh', observeSettings(store, { framing })).state.garment.upper;
-    expect([reopened.presetId, reopened.seat]).toEqual(['sideSitHands', store.get().garment.upper.seat]);
+    const reopened = loadSettings('zh', observeSettings(store, { framing })).state.garment.full;
+    expect([reopened.presetId, reopened.seat]).toEqual(['sideSitHands', store.get().garment.full.seat]);
     expect(reopened.seat).not.toBeNull();
-    store.update((s) => setScene(s, { subject: 'upper', kind: 'coat' }));
-    expect([store.get().garment.upper.presetId, store.get().garment.upper.seat]).toEqual(['stand', null]);
+    expect(wear('daxiushan')).toBe('sideSitHands');
+    wear('yukata', 'seizaHands');
+    expect([wear('daxiushan'), store.get().garment.full.seat]).toEqual(['bow', null]);
   });
 
   it('损坏的配置不能将非法关节角或无效相机写入场景', () => {

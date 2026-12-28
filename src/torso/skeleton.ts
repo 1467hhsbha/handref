@@ -4,7 +4,7 @@ import type { Figure } from './figures';
 import { settle, type Support } from './stool';
 
 /**
- * 人体骨架：关节命名、父子层级与正向运动学。上半身、下半身的人台共用这一副骨架，各关节的静止位置随体型不同，见 figures.ts。
+ * 人体骨架：关节命名、父子层级与正向运动学。各种人台共用这一副骨架，各关节的静止位置随体型不同，见 figures.ts。
  *
  * 人体空间（米）：Y 向上，人面朝 +Z，人的左侧在 +X；高度按站立时离地的高度。
  * 静止姿态：直立、双臂自然下垂（掌心朝向大腿、拇指朝前）、两脚平踩、朝前，各关节的静止朝向都与人体空间一致（单位旋转），
@@ -60,6 +60,9 @@ export const JOINT_SIDE: readonly (HandSide | null)[] = TORSO_JOINTS.map((name) 
 
 /** 去掉左右后缀的关节名 */
 export const baseName = (joint: number): TorsoJointName => TORSO_JOINTS[joint].split('-')[0] as TorsoJointName;
+
+/** 腿上的关节 */
+export const isLegJoint = (joint: number): boolean => (LEG_JOINTS as readonly string[]).includes(baseName(joint));
 
 export const TORSO_PARENT: readonly number[] = TORSO_JOINTS.map((_, i) => {
   const parent = PARENT_NAME[baseName(i)];

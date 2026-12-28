@@ -1,5 +1,5 @@
 import { TORSO_JOINT_COUNT, type TorsoFrames } from '../torso/skeleton';
-import type { TopFigure } from '../torso/figures';
+import type { UpperFigure } from '../torso/figures';
 import type { FabricTuning, GarmentKind, ShirtFit } from './garments';
 import type { CutSheet } from './cut';
 import type { Trims } from './trims';
@@ -57,7 +57,8 @@ export interface DressedGarment {
 }
 
 export interface DressOptions {
-  upperFigure: TopFigure;
+  /** 上装选的体型；下装、套装与它无关，固定为 female */
+  upperFigure: UpperFigure;
   kind: GarmentKind;
   fit: ShirtFit;
   /** 衬衫袖口到手臂的哪里（SLEEVE_LENGTH）；其他衣服不可调，为最长 */

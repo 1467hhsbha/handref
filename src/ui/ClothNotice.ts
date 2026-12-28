@@ -1,5 +1,5 @@
 import { MESSAGES, tr } from '../i18n';
-import { shownHalf, type AppState, type Store } from '../state';
+import { shownCategory, type AppState, type Store } from '../state';
 import { button, h, showWhen, text } from './controls';
 
 /** 微软的手机版 Edge 下载页，按浏览器的语言自动跳转 */
@@ -48,5 +48,5 @@ export function clothNotice(store: Store<AppState>, retry: () => void): HTMLElem
     (s) => s.garment.failure?.reason !== 'worker');
   const actions = h('div', { class: 'notice-actions' }, button(store, tr((m) => m.garment.retry), retry, 'primary'), copy);
   const notice = h('div', { class: 'viewport-notice' }, h('div', { role: 'alert' }, reason, advice), actions, copied, manual);
-  return showWhen(store, notice, (s) => shownHalf(s) !== null && !!s.garment.failure);
+  return showWhen(store, notice, (s) => shownCategory(s) !== null && !!s.garment.failure);
 }

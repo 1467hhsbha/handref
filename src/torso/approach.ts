@@ -1,0 +1,129 @@
+import { LEG_SAMPLES, legClearance } from './legContact';
+import { angleBetween } from '../math/rotation';
+import { perFigure, type Figure } from './figures';
+import { TORSO_UPPER, jointDofs, type TorsoAngles } from './joints';
+import { jointFrames, nearestClearance } from './limbRoom';
+import { carryHand, restingHands } from './restingHands';
+import { SIDES, createFrames, interpolateFrames, limbName, torsoJoint, type TorsoFrames } from './skeleton';
+
+/** 沿路检查时相邻两处各关节最多转过多少（弧度）：手腕因此最多移动约 3cm，跨不过躯干 */
+const STRIDE = 0.05;
+/** 碰到身体的那一步再二分几次：停得离身体的距离误差在毫米以内 */
+const REFINEMENTS = 5;
+
+/** 净间距低于零这么多（米）才算陷在身体里；不到的是插值、舍入的出入 */
+const SUNK = 0.01;
+/** 判断时留出数值误差（米） */
+const LIMIT = -1e-5;
+
+
+const hips = SIDES.map((side) => {
+  const joint = torsoJoint(limbName('hip', side));
+  const axes = jointDofs(joint);
+  return {
+    sideways: axes.find((d) => d.key === 'sideways')!.index,
+    rotation: axes.find((d) => d.key === 'rotation')!.index,
+    swing: axes.filter((d) => !d.twist).map((d) => d.index),
+  };
+});
+
+/** 只处理单腿收膝，直接转髋、摆脚踝或批量换姿势时不干预。 */
+function closingHip(figure: Figure, from: TorsoAngles, to: TorsoAngles) {
+  if (!figure.grounded) return;
+  return hips.find(({ sideways, swing }) =>
+    to[sideways] < from[sideways] && from.every((a, i) => a === to[i] || swing.includes(i)));
+}
+
+/** 两条腿的远端离对侧腿最近的距离。大腿和膝盖仍由整条腿的检查决定能否继续收拢。 */
+function shinClearance(figure: Figure, angles: TorsoAngles): number {
+  legClearance(jointFrames(figure, angles), legRoom);
+  let gap = Infinity;
+  for (let i = 0; i < LEG_SAMPLES * SIDES.length; i++) {
+    if (i % LEG_SAMPLES !== 0) gap = Math.min(gap, legRoom[i]);
+  }
+  return gap;
+}
+
+/** 屈膝时内收大腿，踝往往比膝先靠拢。只在此时绕大腿长轴转动，找出小腿刚好让开的角度。 */
+function clearShin(figure: Figure, angles: TorsoAngles, rotation: number, maxTurn: number): void {
+  const gap = shinClearance(figure, angles);
+  if (gap >= LIMIT) return;
+  const start = angles[rotation];
+  const limit = Math.min(start + maxTurn, TORSO_UPPER[rotation]);
+  let low = start, high = start, previous = gap;
+  while (high < limit) {
+    high = Math.min(high + STRIDE, limit);
+    angles[rotation] = high;
+    const next = shinClearance(figure, angles);
+    if (next >= 0) {
+      for (let k = 0; k < REFINEMENTS; k++) {
+        angles[rotation] = (low + high) / 2;
+        if (shinClearance(figure, angles) < 0) low = angles[rotation];
+        else high = angles[rotation];
+      }
+      angles[rotation] = high;
+      return;
+    }
+    if (next <= previous) break;
+    previous = next;
+    low = high;
+  }
+  angles[rotation] = start;
+}
+
+/**
+ * 从 from 走向 to（各关节角度线性变化），手臂、腿碰到身体就停下，返回走到的角度；一路畅通时就是 to。
+ * 搭在腿上的手跟着腿走（restingHands.ts），它的手臂不按 to 给的角度。
+ * 一开始就陷在身体里时不拦，这样总能把手臂拿出来
+ */
+export function approach(figure: Figure, from: TorsoAngles, to: TorsoAngles): TorsoAngles {
+  const hip = closingHip(figure, from, to);
+  const resting = restingHands(figure, from, from.flatMap((a, i) => (a === to[i] ? [] : [i])));
+  let last: TorsoAngles = from;
+  const between = (t: number) => {
+    if (t === 0) return from;
+    const angles = t === 1 ? [...to] : from.map((a, i) => a + (to[i] - a) * t);
+    // 限制联动角度，直腿时不能为挪动几毫米而大幅扭脚。
+    if (hip) clearShin(figure, angles, hip.rotation, 2 * (from[hip.sideways] - angles[hip.sideways]));
+    // 从上一步的手臂接着跟，途中连续
+    last = resting.reduce((posed, hand) => carryHand(figure, hand, last, posed), angles);
+    return last;
+  };
+  const largest = from.reduce((max, a, i) => Math.max(max, Math.abs(to[i] - a)), 0);
+  const t = clearUntil(Math.ceil(largest / STRIDE), (share) => jointFrames(figure, between(share)));
+  return t === 1 ? last : between(t);
+}
+
+/** 从姿态 from 直接插值到 to，手臂、腿一路上碰不碰得到身体 */
+export function directlyClear(from: TorsoFrames, to: TorsoFrames): boolean {
+  const frames = framesOf(from.figure);
+  const largest = from.q.reduce((max, q, j) => Math.max(max, angleBetween(q, to.q[j])), 0);
+  return clearUntil(Math.ceil(largest / STRIDE), (share) => interpolateFrames(from, to, share, frames)) === 1;
+}
+
+/** 分 steps 步从 0 走到 1，poseAt 给出途中的姿态：返回手臂碰到身体之前走到哪里 */
+function clearUntil(steps: number, poseAt: (share: number) => TorsoFrames): number {
+  let reached = 0;
+  // 各条肢体不能近于多少：一开始就陷在身体里的先放行，到了外面再拦
+  let minimum = nearestClearance(poseAt(0)).map((d) => (d < -SUNK ? -Infinity : Math.min(d, LIMIT)));
+  const tryStep = (share: number) => {
+    const next = nearestClearance(poseAt(share));
+    if (next.some((d, arm) => d < minimum[arm])) return false;
+    minimum = minimum.map((f, arm) => (next[arm] >= LIMIT ? LIMIT : f));
+    reached = share;
+    return true;
+  };
+  for (let s = 1; s <= steps; s++) {
+    if (tryStep(s / steps)) continue;
+    let blocked = s / steps;
+    for (let k = 0; k < REFINEMENTS; k++) {
+      const middle = (reached + blocked) / 2;
+      if (!tryStep(middle)) blocked = middle;
+    }
+    return reached;
+  }
+  return 1;
+}
+
+const framesOf = perFigure(createFrames);
+const legRoom = new Float64Array(LEG_SAMPLES * SIDES.length);

@@ -32,7 +32,7 @@ const posed = (figure: Figure, angles: TorsoAngles) => torsoForwardKinematics(to
 export const patternFrames = perFigure((figure) => posed(figure, PATTERN_ANGLES));
 
 /** 这件衣服穿在哪个人台上 */
-const wearer = (spec: GarmentSpec): Figure => (spec.half === 'upper' ? FIGURES.upper[spec.figure] : FIGURES.lower);
+const wearer = (spec: GarmentSpec): Figure => (spec.category === 'upper' ? FIGURES.upper[spec.figure] : FIGURES[spec.category]);
 
 /** 这件衣服在什么姿态下打版：和服的袖子是平的口袋，双臂抬平才挂得上；裹裙把两条腿裹在一起，先并拢 */
 export function bindFrames(spec: GarmentSpec, figure = wearer(spec)): TorsoFrames {
@@ -116,11 +116,9 @@ type Constructed = Omit<GarmentMesh, 'stand' | 'dressing'>;
 function construct(spec: GarmentSpec, figure: Figure): Constructed {
   const bind = bindFrames(spec, figure);
   const body = new BodyShape(figure).setPose(bind);
-  if (spec.half === 'upper') {
-    if (spec.style === 'robe') return buildRobe(spec, figure, body, bind);
-    if (spec.style === 'openRobe') return buildOpenRobe(spec, figure, body, bind);
-    return buildTop(spec, figure, body, bind);
-  }
+  if (spec.style === 'robe') return buildRobe(spec, figure, body, bind);
+  if (spec.style === 'openRobe') return buildOpenRobe(spec, figure, body, bind);
+  if (spec.style === 'tailored') return buildTop(spec, figure, body, bind);
   const { cell, quilting } = spec;
   if (spec.style === 'trousers') {
     const sewn = sew(draftTrousers(spec, body, bind), cell);

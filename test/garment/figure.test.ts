@@ -16,13 +16,13 @@ import { MAX_PARTS, PART, common, firstPart, meets, union, without } from '../..
 import { nearestClearance } from '../../src/torso/limbRoom';
 import { FLOOR, STOOL, standInFront, visibleStoolHeight } from '../../src/torso/stool';
 import { PELVIS, SIDES, TORSO_JOINTS, TORSO_PARENT, limbName, createFrames, interpolateFrames, torsoJoint, type TorsoFrames } from '../../src/torso/skeleton';
-import { BODY, framesOf, formSkin, specOf, meshOf } from './fixtures';
+import { BODY, OUTFIT_POSES, framesOf, formSkin, specOf, meshOf } from './fixtures';
 
-const forms = [...Object.values(FIGURES.upper), FIGURES.lower];
+const forms = [...Object.values(FIGURES.upper), FIGURES.lower, FIGURES.full];
 
 /** 穿在这个人台上的衣服能摆的全部姿势 */
 const posesOn = (figure: Figure): readonly string[] =>
-  figure === FIGURES.lower ? GARMENT_POSES.pleated : figure === FIGURES.upper.full ? [...new Set([...GARMENT_POSES.yukata, ...GARMENT_POSES.daxiushan])] : GARMENT_POSES.shirt;
+  figure === FIGURES.lower ? GARMENT_POSES.pleated : figure === FIGURES.full ? OUTFIT_POSES : GARMENT_POSES.shirt;
 
 /** 站姿有髋内旋。比较皮肤与碰撞体前，两者都要从绑定姿态转到站姿。 */
 async function standingLegs() {
@@ -44,7 +44,7 @@ describe('衣褶自动取景', () => {
     const vertex = new Float32Array(3);
     for (const [figure, spec] of [
       ...UPPER_FIGURES.map((id) => [FIGURES.upper[id], garmentSpec('shirt', 'regular', id)] as const),
-      [FIGURES.upper.full, specOf('daxiushan')] as const, [FIGURES.upper.full, specOf('yukata')] as const, [FIGURES.lower, specOf('pleated')] as const,
+      [FIGURES.full, specOf('daxiushan')] as const, [FIGURES.full, specOf('yukata')] as const, [FIGURES.lower, specOf('pleated')] as const,
     ]) {
       const parts = figure.mesh ? null : buildDressForm(figure), skinned = figure.mesh ? await formSkin(figure) : null;
       for (const id of GARMENT_POSES[spec.kind]) {

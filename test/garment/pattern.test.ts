@@ -3,7 +3,7 @@ import { Buttonholes } from '../../src/garment/Buttonholes';
 import { CollarFit } from '../../src/garment/CollarFit';
 import { COLLAR_AROUND, COLLAR_ROW } from '../../src/garment/trims';
 import { ClothSurface } from '../../src/garment/ClothSurface';
-import { BOTTOM_KINDS, GARMENT_KINDS, PLEATED_LENGTH, garmentSpec, resizePleats, type PleatedSpec, type BottomSpec, type TrousersSpec } from '../../src/garment/garments';
+import { BOTTOM_KINDS, GARMENT_KINDS, PLEATED_LENGTH, TOP_KINDS, garmentSpec, resizePleats, type PleatedSpec, type BottomSpec, type TrousersSpec } from '../../src/garment/garments';
 import { draftGarment } from '../../src/garment/draft';
 import { draftTrousers } from '../../src/garment/draftTrousers';
 import { sew, type Sewn } from '../../src/garment/panelMesh';
@@ -12,7 +12,7 @@ import { BodyShape } from '../../src/torso/bodyShape';
 import { FABRIC_ID } from '../../src/garment/clothProtocol';
 import { FIGURES } from '../../src/torso/figures';
 import { selfCrossings } from '../selfIntersection';
-import { TAILORED, shirts, framesOf, specOf, topSpec, meshOf } from './fixtures';
+import { shirts, framesOf, specOf, topSpec, meshOf } from './fixtures';
 import { openings, perforatedIndex, measureEdges } from './measure';
 
 // 缝合后两片已共用顶点，要在各自的平面裁片上量缝边。
@@ -37,7 +37,7 @@ function seamSegments({ curves, panels }: Sewn, name: string): number[][] {
 }
 
 describe('衣服版型', () => {
-  it.each(TAILORED)('衬衫从下摆开襟到领口，其他款式闭合，两袖口独立，领座固定在人台上（%s）', (kind) => {
+  it.each(TOP_KINDS)('衬衫从下摆开襟到领口，其他款式闭合，两袖口独立，领座固定在人台上（%s）', (kind) => {
     const { positions, index, pinned, panel } = meshOf(kind);
     const { hem: hemHeight, collar: collarSpec, cell } = topSpec(kind);
     const loops = openings(index);

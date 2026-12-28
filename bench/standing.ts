@@ -8,7 +8,7 @@ import { gpu } from '../test/gpu';
 
 /** 按默认面料从裁片穿到站好，返回求解顶点的坐标 */
 export async function simulateStanding(kind: BakedKind): Promise<Float32Array> {
-  const spec = garmentSpec(kind, 'regular', 'full');
+  const spec = garmentSpec(kind, 'regular', 'female');
   const cloth = new ClothSimulation(gpu, buildGarment(spec), spec.fabric);
   try {
     await cloth.prepareStanding(new Vector3(0, -9.8, 0));

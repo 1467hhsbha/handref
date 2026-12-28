@@ -1,11 +1,14 @@
 import { Vector3 } from 'three';
 import type { Seat } from './stool';
 import type { HandSide } from '../hand/skeleton';
-import { perFigure, type Figure, type Half } from './figures';
+import { perFigure, type Figure, type Category } from './figures';
 import { solveLeastSquares, type LeastSquaresProblem } from '../math/leastSquares';
 import { TORSO_LOWER, TORSO_UPPER, createTorsoPose, jointDofs, torsoPoseFromAngles, type TorsoAngles } from './joints';
-import { roomSamples, approach, closingHip, jointFrames, limbClearance, nearestClearance } from './limbRoom';
-import { PELVIS, SIDES, limbName, createFrames, torsoForwardKinematics, torsoJoint, type LimbJoint, type TorsoFrames } from './skeleton';
+import { approach } from './approach';
+import { LEG_SAMPLES, legClearance } from './legContact';
+import { CONTACT_MARGIN, armRoomSamples, armsClearance, jointFrames, nearestClearance } from './limbRoom';
+import { restingHands } from './restingHands';
+import { PELVIS, SIDES, isLegJoint, limbName, createFrames, torsoForwardKinematics, torsoJoint, type LimbJoint, type TorsoFrames } from './skeleton';
 
 /** 可以拖动的点：拖它来摆一个关节 */
 export interface Handle {
@@ -24,16 +27,19 @@ const dofsOf = (joint: number, twist: boolean) => jointDofs(joint).filter((d) =>
  * 拖颈根弯躯干；拖肘转上臂，拖手腕转前臂；拖膝转大腿，拖脚踝转小腿，拖脚尖勾脚：只动拖着的这一段，下面的跟着走，上面的不动。
  * 肘、膝只能弯，前臂、小腿朝哪边由上臂、大腿绕自身轴的转动决定：它不改变肘、膝的位置，归拖手腕、脚踝时用，拖肘、膝时不动
  */
-export const HANDLES: Readonly<Record<Half, readonly Handle[]>> = {
-  upper: [
-    { joint: torsoJoint('chest'), end: torsoJoint('neck'), dofs: dofsOf(torsoJoint('chest'), false) },
-    ...SIDES.flatMap((side) => limbHandles(side, 'shoulder', 'elbow', 'wrist')),
-  ],
-  // 骨盆只在面板里调节，画布上只显示双腿的控制点。
-  lower: SIDES.flatMap((side) => {
-    const [ankle, toe] = [torsoJoint(limbName('ankle', side)), torsoJoint(limbName('toe', side))];
-    return [...limbHandles(side, 'hip', 'knee', 'ankle'), { joint: ankle, end: toe, dofs: dofsOf(ankle, false) }];
-  }),
+const UPPER_HANDLES: readonly Handle[] = [
+  { joint: torsoJoint('chest'), end: torsoJoint('neck'), dofs: dofsOf(torsoJoint('chest'), false) },
+  ...SIDES.flatMap((side) => limbHandles(side, 'shoulder', 'elbow', 'wrist')),
+];
+/** 骨盆只在面板里调节，画布上只显示双腿的控制点 */
+const LOWER_HANDLES: readonly Handle[] = SIDES.flatMap((side) => {
+  const [ankle, toe] = [torsoJoint(limbName('ankle', side)), torsoJoint(limbName('toe', side))];
+  return [...limbHandles(side, 'hip', 'knee', 'ankle'), { joint: ankle, end: toe, dofs: dofsOf(ankle, false) }];
+});
+export const HANDLES: Readonly<Record<Category, readonly Handle[]>> = {
+  upper: UPPER_HANDLES,
+  lower: LOWER_HANDLES,
+  full: [...UPPER_HANDLES, ...LOWER_HANDLES],
 };
 
 function limbHandles(side: HandSide, ...names: [LimbJoint, LimbJoint, LimbJoint]): Handle[] {
@@ -49,43 +55,57 @@ const POSITION_SIGMA = 0.01;
 /** 手臂伸直时，肘稍弯并不改变伸出的长度，求解器看不出该往哪弯：从至少弯这么多（弧度）开始 */
 const MIN_BEND = 0.05;
 const ITERATIONS = 30;
-/**
- * 手臂被身体挡住时绕着它滑过去：多让出一点（米），途中不会再碰上；每次最多接着滑几段。
- * 让不开 ROOM_SIGMA 与转过 1 弧度代价相当，比到达目标（POSITION_SIGMA）更要紧
- */
-const SLEEVE_MARGIN = 0.006;
-const ROOM_SIGMA = 0.002;
-const SLIDES = 4;
-/** 一段里各关节合计转过不到这么多（弧度）就算滑不动了 */
+/** 被身体挡住时绕着它滑过去，每次最多接着滑这么多段 */
+const SLIDES = 12;
+/** 一段里各关节都转不到这么多（弧度）就算滑到头了 */
 const STUCK = 1e-3;
+
+/**
+ * 拖这个关节时要让开什么：手臂、躯干动时是手臂与身体，腿动时是两条腿。margin：多让出这么多（米），途中不会再碰上。
+ * 让不开 sigma（米）与转过 1 弧度代价相当，比到达目标（POSITION_SIGMA）更要紧
+ */
+const obstacles = (figure: Figure, joint: number) =>
+  isLegJoint(joint)
+    ? {
+        room: new Float64Array(LEG_SAMPLES * SIDES.length),
+        clearance: legClearance,
+        // 腿的净间距已经包含接触余量，只贴着滑过去，不再把两脚分开
+        margin: CONTACT_MARGIN,
+        // 两条腿重叠后间距不再变小（legContact.ts），代价封了顶：最浅的重叠也要比离目标半米更糟，否则会宁可穿过去
+        sigma: 0.00005,
+      }
+    : { room: new Float64Array(armRoomSamples(figure)), clearance: armsClearance, margin: 0.006, sigma: 0.002 };
 
 /**
  * 拖动一个点：在各自由度的活动范围内，求使它最接近 target（人体空间，由 orbit.ts 给出）的关节角度。
  * start：开始拖动时的角度，尽量少偏离它（拖回原处就回到原来的姿势）；current：上一次的结果，从它开始求解，手臂连续地跟着走，
- * 走到关节的极限就停在那里，不会突然换成另一种摆法。途中手臂碰到身体，就停在身体外面、沿着它滑向离目标最近的地方
+ * 走到关节的极限就停在那里，不会突然换成另一种摆法。途中手臂、腿碰到身体，就停在身体外面、沿着它滑向离目标最近的地方
  */
-export function reach(figure: Figure, { end, dofs }: Handle, start: TorsoAngles, current: TorsoAngles, target: Vector3, seat: Seat | null = null): TorsoAngles {
+export function reach(figure: Figure, { joint, end, dofs }: Handle, start: TorsoAngles, current: TorsoAngles, target: Vector3, seat: Seat | null = null): TorsoAngles {
   // 指针目标在按下时的人台空间。固定这次拖动的骨盆高度，避免压脚尖时
   // 脚底自动对齐地面的位移抵消关节转动，让求解器误以为脚尖动不了。
   const goal = target.clone();
   if (figure.grounded) goal.y -= torsoFrames(figure, start, seat).p[PELVIS].y - figure.offsets[PELVIS].y;
-  // 下装的净间距已经包含接触余量，不能再用袖子的绕障余量把两脚分开。
-  const margin = figure.arms ? SLEEVE_MARGIN : 0;
-  const room = new Float64Array(roomSamples(figure));
+  const { room, clearance, margin, sigma } = obstacles(figure, joint);
+  // 弯腰时，搭在腿上的手会留在腿上（approach），不用绕开它
+  const resting = restingHands(figure, current, dofs).map(({ side }) => SIDES.indexOf(side)), samples = armRoomSamples(figure) / SIDES.length;
+  const ignored = (k: number) => !isLegJoint(joint) && resting.includes(Math.floor(k / samples));
   const angles = [...current];
   const write = (values: Float64Array) => dofs.forEach((i, k) => (angles[i] = values[k]));
-  /** 从 from 出发求解，结果写入 angles。avoid：同时让手臂离开身体（慢得多，只在被挡住时用） */
-  const solveFrom = (from: TorsoAngles, avoid: boolean) => {
+  /** 从 from 出发求解，结果写入 angles，各自由度最多转过 span。avoid：同时让手臂、腿离开身体（慢得多，只在被挡住时用） */
+  const solveFrom = (from: TorsoAngles, avoid: boolean, span = Infinity) => {
     const problem: LeastSquaresProblem = {
-      lower: Float64Array.from(dofs, (i) => TORSO_LOWER[i]),
-      upper: Float64Array.from(dofs, (i) => TORSO_UPPER[i]),
+      lower: Float64Array.from(dofs, (i) => Math.max(TORSO_LOWER[i], from[i] - span)),
+      upper: Float64Array.from(dofs, (i) => Math.min(TORSO_UPPER[i], from[i] + span)),
       residualCount: 3 + dofs.length + (avoid ? room.length : 0),
       residuals(values, out) {
         write(values);
         const frames = jointFrames(figure, angles);
         offset.subVectors(frames.p[end], goal).divideScalar(POSITION_SIGMA).toArray(out);
         dofs.forEach((i, k) => (out[3 + k] = values[k] - start[i]));
-        if (avoid) limbClearance(frames, room).forEach((d, k) => (out[3 + dofs.length + k] = Math.max(margin - d, 0) / ROOM_SIGMA));
+        if (!avoid) return;
+        clearance(frames, room);
+        room.forEach((d, k) => (out[3 + dofs.length + k] = ignored(k) ? 0 : Math.max(margin - d, 0) / sigma));
       },
     };
     const values = Float64Array.from(dofs, (i) => Math.max(from[i], TORSO_LOWER[i] + MIN_BEND));
@@ -94,15 +114,19 @@ export function reach(figure: Figure, { end, dofs }: Handle, start: TorsoAngles,
   };
   solveFrom(current, false);
   let reached = approach(figure, current, [...angles]);
-  // 收膝已经沿另一条腿让开了小腿。再用原来的髋旋转角绕障，会把膝盖退回起点。
-  if (closingHip(figure, current, angles)) return reached;
   if (dofs.every((i) => reached[i] === angles[i]) && Math.min(...nearestClearance(jointFrames(figure, reached))) >= 0) return reached;
+  let span = Infinity;
   for (let k = 0; k < SLIDES; k++) {
-    solveFrom(reached, true);
+    // 连同途中一起动了的关节：收膝时让开小腿的髋旋转（approach）、跟着腿走的手臂
+    reached.forEach((a, i) => (angles[i] = a));
+    solveFrom(reached, true, span);
     const next = approach(figure, reached, [...angles]);
-    const moved = dofs.reduce((sum, i) => sum + Math.abs(next[i] - reached[i]), 0);
+    const aimed = Math.max(...dofs.map((i) => Math.abs(angles[i] - reached[i])));
+    const arrived = dofs.every((i) => next[i] === angles[i]);
     reached = next;
-    if (moved < STUCK) break;
+    if (aimed < STUCK) break;
+    // 贴着弯曲的表面走，直奔终点会从中间切过去：碰上了就把步子减半
+    if (!arrived) span = aimed / 2;
   }
   return reached;
 }

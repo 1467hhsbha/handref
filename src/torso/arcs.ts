@@ -4,7 +4,7 @@ import type { Seat } from './stool';
 import type { Figure } from './figures';
 import { jointFrames } from './limbRoom';
 import { torsoFrames, type Handle } from './reach';
-import { CENTRAL_JOINTS, TORSO_CHILD, baseName } from './skeleton';
+import { CENTRAL_JOINTS, TORSO_CHILD, baseName, isLegJoint } from './skeleton';
 
 /** 弧上相邻两点相隔的角度（弧度） */
 export const ARC_STEP = MathUtils.degToRad(4);
@@ -38,7 +38,7 @@ export function draggedPoint(figure: Figure, { joint, end }: Handle, angles: Tor
   const { p, q } = torsoFrames(figure, angles, seat);
   const facing = eye.clone().sub(p[joint]).applyQuaternion(q[joint].clone().invert()).setY(0);
   const central = (CENTRAL_JOINTS as readonly string[]).includes(baseName(joint));
-  return { joint, offset: facing.setLength(central ? TRUNK_RING : figure.arms ? ARM_RING : LEG_RING).setY(figure.offsets[TORSO_CHILD[joint]].y * RING_AT) };
+  return { joint, offset: facing.setLength(central ? TRUNK_RING : isLegJoint(joint) ? LEG_RING : ARM_RING).setY(figure.offsets[TORSO_CHILD[joint]].y * RING_AT) };
 }
 
 /** 点绕所在关节自身的轴（Y）转一整圈：圆环，首尾相接 */

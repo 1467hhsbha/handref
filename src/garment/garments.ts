@@ -1,6 +1,6 @@
 import type { ShirtBlock } from './shirtPattern';
 import type { FabricFinish } from '../render/materials';
-import type { Half, TopFigure, UpperFigure } from '../torso/figures';
+import type { Category, UpperFigure } from '../torso/figures';
 import type { Quilting } from './cut';
 import { CALM, DEFAULT_WIND, type WindState } from './Wind';
 
@@ -10,26 +10,25 @@ import { CALM, DEFAULT_WIND, type WindState } from './Wind';
  * 长度单位米，高度按人体空间（skeleton.ts，站立时离地的高度）。
  */
 
-export const TOP_KINDS = ['shirt', 'coat', 'down', 'yukata', 'daxiushan'] as const;
+export const TOP_KINDS = ['shirt', 'coat', 'down'] as const;
 export type TopKind = (typeof TOP_KINDS)[number];
 export const BOTTOM_KINDS = ['pleated', 'skirt', 'trousers', 'yukataSkirt'] as const;
 export type BottomKind = (typeof BOTTOM_KINDS)[number];
-/** 上半身、下半身的人台各能穿哪些 */
+/**
+ * 从肩垂到脚踝，要有腿的全身人台才撑得住。都是女装：和服的身八つ口、おはしょり、衣紋和腰带的高度男式没有，
+ * 大袖衫是宋代女装
+ */
+export const OUTFIT_KINDS = ['daxiushan', 'yukata'] as const;
+export type OutfitKind = (typeof OUTFIT_KINDS)[number];
+/** 各类有哪些衣服 */
 export interface KindOf {
   upper: TopKind;
   lower: BottomKind;
+  full: OutfitKind;
 }
-export const KINDS: { [H in Half]: readonly KindOf[H][] } = { upper: TOP_KINDS, lower: BOTTOM_KINDS };
-export type GarmentKind = KindOf[Half];
-export const GARMENT_KINDS: readonly GarmentKind[] = [...TOP_KINDS, ...BOTTOM_KINDS];
-/**
- * 只能穿在一种人台上的衣服。女式和服的身八つ口、おはしょり、衣紋和腰带的高度都是男式没有的；
- * 大袖衫是宋代女装，从肩垂到小腿，要有腿的全身人台才撑得住
- */
-const FIXED_FIGURES: Partial<Record<GarmentKind, TopFigure>> = { yukata: 'full', daxiushan: 'full' };
-export const figureFixed = (kind: GarmentKind): boolean => kind in FIXED_FIGURES;
-/** 选了哪一种体型时，这件衣服实际穿在哪个人台上 */
-export const figureOf = (kind: GarmentKind, chosen: UpperFigure): TopFigure => FIXED_FIGURES[kind] ?? chosen;
+export const KINDS: { [C in Category]: readonly KindOf[C][] } = { upper: TOP_KINDS, lower: BOTTOM_KINDS, full: OUTFIT_KINDS };
+export type GarmentKind = KindOf[Category];
+export const GARMENT_KINDS: readonly GarmentKind[] = [...TOP_KINDS, ...BOTTOM_KINDS, ...OUTFIT_KINDS];
 
 /** 翻领在前中线两侧留出的半角（弧度），衬衫领座上沿与领面共用同一对端点。 */
 export const COLLAR_OPENING = 0.12;
@@ -123,7 +122,7 @@ export interface SleeveSpec {
 /** 上衣 */
 export interface TopSpec extends CommonSpec {
   figure: UpperFigure;
-  half: 'upper';
+  category: 'upper';
   style: 'tailored';
   /** 衣身与人台躯干之间的放松量（米）：衣身的外形是躯干、肩的表面向外偏移这么多（与直筒合并，见 drape） */
   ease: number;
@@ -172,8 +171,7 @@ export interface TopSpec extends CommonSpec {
  * 尺寸由全身人台的身長、腰囲、裄按和裁的割り出し法推算，来源见 docs/assets.md。
  */
 export interface RobeSpec extends CommonSpec {
-  figure: 'full';
-  half: 'upper';
+  category: 'full';
   style: 'robe';
   /** 打版时双臂侧抬的角度（度）：袖子是平的口袋，手臂抬平才能不打褶地挂在上面 */
   arms: number;
@@ -223,7 +221,7 @@ export const PLEATED_LENGTH = { min: 30, max: 85, step: 1 };
 
 /** 百褶裙：一整幅布，折成一圈顺着同一方向倒的褶，每道折痕熨死 */
 export interface PleatedSpec extends CommonSpec {
-  half: 'lower';
+  category: 'lower';
   style: 'pleated';
   waist: WaistSpec;
   /** 裙长（腰头以下，米） */
@@ -240,7 +238,7 @@ export interface PleatedSpec extends CommonSpec {
 
 /** 长裙：圆裙裁法，从腰到裙摆是一片扇形，多出的布自己垂成一道道大褶 */
 export interface FlaredSpec extends CommonSpec {
-  half: 'lower';
+  category: 'lower';
   style: 'flared';
   waist: WaistSpec;
   length: number;
@@ -250,7 +248,7 @@ export interface FlaredSpec extends CommonSpec {
 
 /** 西裤：前后裤线熨死，裤腿直筒略收 */
 export interface TrousersSpec extends CommonSpec {
-  half: 'lower';
+  category: 'lower';
   style: 'trousers';
   waist: WaistSpec;
   /** 穿在裤袢里的皮带，正对着裤腰：带身的宽度与裤袢的位置（见 BeltSpec） */
@@ -272,7 +270,7 @@ export interface TrousersSpec extends CommonSpec {
  * 前后身头的脇缝在腰臀之间收成弧线，其余的余量抽细褶缝进腰头。
  */
 export interface WrapSpec extends CommonSpec {
-  half: 'lower';
+  category: 'lower';
   style: 'wrap';
   waist: WaistSpec;
   length: number;
@@ -293,8 +291,7 @@ export interface WrapSpec extends CommonSpec {
  * 来源见 docs/assets.md。
  */
 export interface OpenRobeSpec extends CommonSpec {
-  figure: 'full';
-  half: 'upper';
+  category: 'full';
   style: 'openRobe';
   /** 打版时双臂侧抬的角度（度） */
   arms: number;
@@ -315,9 +312,9 @@ export interface OpenRobeSpec extends CommonSpec {
   band: number;
 }
 
-export type UpperSpec = TopSpec | RobeSpec | OpenRobeSpec;
+export type OutfitSpec = RobeSpec | OpenRobeSpec;
 export type BottomSpec = PleatedSpec | FlaredSpec | TrousersSpec | WrapSpec;
-export type GarmentSpec = UpperSpec | BottomSpec;
+export type GarmentSpec = TopSpec | BottomSpec | OutfitSpec;
 
 /**
  * 面板上可调的面料参数（每件衣服各一份）：
@@ -436,7 +433,7 @@ const femaleSleeve: SleeveSpec = { ...maleSleeve, bicep: 0.061, end: 0.035, band
 const maleShirt: TopSpec = {
   kind: 'shirt',
   figure: 'male',
-  half: 'upper',
+  category: 'upper',
   style: 'tailored',
   ease: 0.016,
   drape: { top: [0.196, 0.136], hem: [0.2, 0.138] },
@@ -461,7 +458,7 @@ const coatSleeve: SleeveSpec = { bicep: 0.082, end: 0.055, reach: { arm: 2, beyo
 const maleCoat: TopSpec = {
   kind: 'coat',
   figure: 'male',
-  half: 'upper',
+  category: 'upper',
   style: 'tailored',
   ease: 0.03,
   drape: { top: [0.205, 0.15], hem: [0.235, 0.16] },
@@ -486,7 +483,7 @@ const downSleeve: SleeveSpec = { bicep: 0.098, end: 0.048, reach: { arm: 2, beyo
 const maleDown: TopSpec = {
   kind: 'down',
   figure: 'male',
-  half: 'upper',
+  category: 'upper',
   style: 'tailored',
   ease: 0.042,
   drape: { top: [0.215, 0.16], hem: [0.21, 0.155] },
@@ -597,8 +594,7 @@ const WARDROBES: Record<UpperFigure, Tops> = {
 // 全身人台：身長约 168，腰囲 96，裄 71，寸法按割り出し法得到。身丈取身高加 2 厘米：肩到裾只要 140 厘米，其余折成おはしょり。
 const yukata: RobeSpec = {
   kind: 'yukata',
-  figure: 'full',
-  half: 'upper',
+  category: 'full',
   style: 'robe',
   arms: 84,
   body: {
@@ -622,8 +618,7 @@ const yukata: RobeSpec = {
 // 照一件前短后长的宋代大袖衫平铺照量得各部位的比例，按前片长 115 cm 换算（见 docs/assets.md）。
 const daxiushan: OpenRobeSpec = {
   kind: 'daxiushan',
-  figure: 'full',
-  half: 'upper',
+  category: 'full',
   style: 'openRobe',
   arms: 84,
   length: { front: 1.15, back: 1.57 },
@@ -644,7 +639,7 @@ const RIGHT_ANGLE = Math.PI / 2;
 
 const pleated: PleatedSpec = {
   kind: 'pleated',
-  half: 'lower',
+  category: 'lower',
   style: 'pleated',
   waist,
   length: 0.46,
@@ -659,7 +654,7 @@ const pleated: PleatedSpec = {
 };
 const skirt: FlaredSpec = {
   kind: 'skirt',
-  half: 'lower',
+  category: 'lower',
   style: 'flared',
   waist,
   length: 0.86,
@@ -670,7 +665,7 @@ const skirt: FlaredSpec = {
 };
 const trousers: TrousersSpec = {
   kind: 'trousers',
-  half: 'lower',
+  category: 'lower',
   style: 'trousers',
   waist,
   belt: { width: 0.026, loops: TROUSER_LOOPS },
@@ -690,7 +685,7 @@ const trousers: TrousersSpec = {
 // 下半身人台臀围 90.5：身幅合计 90.5 × 1.5 的一半减去衽 15，按 30 : 25 分给後幅、前幅。下摆盖过踝关节。
 const yukataSkirt: WrapSpec = {
   kind: 'yukataSkirt',
-  half: 'lower',
+  category: 'lower',
   style: 'wrap',
   waist,
   length: 0.985,
@@ -706,17 +701,15 @@ const yukataSkirt: WrapSpec = {
 };
 
 const BOTTOMS = { pleated, skirt, trousers, yukataSkirt };
+const OUTFITS = { daxiushan, yukata };
 
-/** 上装按人台选纸样，下装只有一套。相同选择返回同一对象，用作模拟缓存的键。 */
-export function garmentSpec(kind: Exclude<TopKind, 'yukata' | 'daxiushan'>, fit: ShirtFit, figure: TopFigure): TopSpec;
-export function garmentSpec(kind: 'yukata', fit: ShirtFit, figure: TopFigure): RobeSpec;
-export function garmentSpec(kind: 'daxiushan', fit: ShirtFit, figure: TopFigure): OpenRobeSpec;
-export function garmentSpec(kind: GarmentKind, fit: ShirtFit, figure: TopFigure): GarmentSpec;
-export function garmentSpec(kind: GarmentKind, fit: ShirtFit, figure: TopFigure): GarmentSpec {
-  if (kind === 'yukata') return yukata;
-  if (kind === 'daxiushan') return daxiushan;
-  // 其余上衣按选定的体型裁，不穿在全身人台上（figureOf）
-  const tops = WARDROBES[figure as UpperFigure];
+/** 上装按人台选纸样，下装、套装只有一套。相同选择返回同一对象，用作模拟缓存的键。 */
+export function garmentSpec(kind: TopKind, fit: ShirtFit, figure: UpperFigure): TopSpec;
+export function garmentSpec<K extends OutfitKind>(kind: K, fit: ShirtFit, figure: UpperFigure): (typeof OUTFITS)[K];
+export function garmentSpec(kind: GarmentKind, fit: ShirtFit, figure: UpperFigure): GarmentSpec;
+export function garmentSpec(kind: GarmentKind, fit: ShirtFit, figure: UpperFigure): GarmentSpec {
+  if (kind === 'yukata' || kind === 'daxiushan') return OUTFITS[kind];
+  const tops = WARDROBES[figure];
   if (kind === 'shirt') return tops.shirt[fit];
   if (kind === 'coat' || kind === 'down') return tops[kind];
   return BOTTOMS[kind];
@@ -755,7 +748,7 @@ function resizeSleeve(base: TopSpec, arm: number): TopSpec {
 
 /** 裁片生成与镜头取景使用相同的成衣尺寸。 */
 export function sizedGarment(spec: GarmentSpec, pleatedLength: number | null, sleeve = SLEEVE_LENGTH.max): GarmentSpec {
-  if (spec.half === 'upper') return spec.style === 'tailored' ? resizeSleeve(spec, sleeve) : spec;
+  if (spec.style === 'tailored') return resizeSleeve(spec, sleeve);
   return spec.style === 'pleated' && pleatedLength !== null ? resizePleats(spec, pleatedLength) : spec;
 }
 

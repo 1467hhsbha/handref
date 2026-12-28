@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { ClothSimulation } from '../../src/garment/ClothSimulation';
-import { SHARPNESS_RANGE, SHIRT_FITS, STIFFNESS_RANGE, garmentSpec, tunedFabric } from '../../src/garment/garments';
+import { SHARPNESS_RANGE, SHIRT_FITS, STIFFNESS_RANGE, TOP_KINDS, garmentSpec, tunedFabric } from '../../src/garment/garments';
 import { PATTERN_ANGLES, buildGarment } from '../../src/garment/pattern';
 import { FIGURES, UPPER_FIGURES } from '../../src/torso/figures';
 import { torsoAnglesById } from '../../src/torso/presets';
 import { gpu } from '../gpu';
 import { selfCrossings } from '../selfIntersection';
-import { TAILORED, specOf, meshOf } from './fixtures';
+import { specOf, meshOf } from './fixtures';
 import { inside } from './measure';
 import { simulate } from './playback';
 
 describe('上衣的布料模拟', () => {
-  const tops = UPPER_FIGURES.flatMap((figure) => TAILORED.map((kind) => [figure, kind] as const));
+  const tops = UPPER_FIGURES.flatMap((figure) => TOP_KINDS.map((kind) => [figure, kind] as const));
   it.each(tops)('穿上后随人台放下手臂落到身上，不穿进人台，几秒内静止下来不再计算（%s %s）', async (figure, kind) => {
     const spec = garmentSpec(kind, 'regular', figure);
     const mesh = buildGarment(spec);
@@ -26,7 +26,7 @@ describe('上衣的布料模拟', () => {
     }
   });
 
-  it.each(TAILORED.filter((kind) => kind !== 'coat'))('快速动作（叉腰，衣服夹在手与腰之间）也不穿进人台，姿势不变后停止计算（%s）', async (kind) => {
+  it.each(TOP_KINDS.filter((kind) => kind !== 'coat'))('快速动作（叉腰，衣服夹在手与腰之间）也不穿进人台，姿势不变后停止计算（%s）', async (kind) => {
     const cloth = new ClothSimulation(gpu, meshOf(kind), specOf(kind).fabric);
     const { asleepAt } = await simulate(cloth, PATTERN_ANGLES, [
       [torsoAnglesById('stand'), 5, 240],
@@ -36,7 +36,7 @@ describe('上衣的布料模拟', () => {
     expect(asleepAt).toBeGreaterThan(0);
   });
 
-  it.each([...TAILORED.map((kind) => [kind, 'regular'] as const), ['shirt', 'loose'] as const])('连续切换姿势，停稳后布面都不穿过自己（%s %s）', async (kind, fit) => {
+  it.each([...TOP_KINDS.map((kind) => [kind, 'regular'] as const), ['shirt', 'loose'] as const])('连续切换姿势，停稳后布面都不穿过自己（%s %s）', async (kind, fit) => {
     const spec = garmentSpec(kind, fit, 'female');
     const mesh = buildGarment(spec);
     const cloth = new ClothSimulation(gpu, mesh, spec.fabric);

@@ -63,7 +63,7 @@ export interface BodyParts {
   trunk: PartSet;
   /** 躯干去掉三角肌：不随手臂转动的部分 */
   core: PartSet;
-  /** 各侧摆姿势的肢体（limbJoints）：上臂、前臂，或腿 */
+  /** 各侧的肢体（limbJoints）：上臂、前臂，或腿 */
   limb: Record<HandSide, PartSet>;
   /** 各侧整条手臂，连同三角肌：袖子裹着的部分。没有手臂的人台为空 */
   arm: Record<HandSide, PartSet>;
@@ -75,10 +75,11 @@ type Chain = [root: number, bend: number, end: number];
 const chain = (names: readonly [LimbJoint, LimbJoint, LimbJoint], side: HandSide) => names.map((name) => torsoJoint(limbName(name, side))) as Chain;
 const armJoints = (side: HandSide) => chain(['shoulder', 'elbow', 'wrist'], side);
 const legJoints = (side: HandSide) => chain(['hip', 'knee', 'ankle'], side);
-/** 这个人台摆姿势的肢体：有手臂的摆手臂，否则摆腿 */
+/** 这个人台从躯干伸出去的肢体：有手臂的为手臂，否则为腿 */
 export const limbJoints = ({ arms }: Figure, side: HandSide): Chain => (arms ? armJoints(side) : legJoints(side));
 
-const partsOf = ({ primitives }: Figure, match: (p: Primitive) => boolean): PartSet => primitives.reduce((set, p, i) => (match(p) ? set + PART[i] : set), 0);
+/** 满足 match 的基本形 */
+export const partsOf = ({ primitives }: Figure, match: (p: Primitive) => boolean): PartSet => primitives.reduce((set, p, i) => (match(p) ? set + PART[i] : set), 0);
 
 export const bodyParts = perFigure((figure): BodyParts => {
   if (figure.primitives.length > MAX_PARTS) throw new Error('人台的基本形太多');
@@ -267,9 +268,8 @@ export class BodyShape {
     return this.before;
   }
 
-  /** 从当前姿态换到 frames，人台上的点移动距离的上界（米） */
-  travelTo(frames: TorsoFrames): number {
-    const from = this.pose;
+  /** 从 from（默认当前姿态）换到 frames，人台上的点移动距离的上界（米） */
+  travelTo(frames: TorsoFrames, from = this.pose): number {
     if (!this.figure.grounded) return this.figure.primitives.reduce((max, p) => Math.max(max, this.travel(p, from, frames)), 0);
     return this.figure.primitives.reduce((max, part) => {
       // 以基本形的包围球心计算平移，旋转只需计球半径。腿折起时关节与脚尖会朝相反方向走。

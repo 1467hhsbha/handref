@@ -106,8 +106,8 @@ describe('大袖衫', () => {
 
   it.each([
     ...GARMENT_POSES.daxiushan.map((id) => [id, spec.fabric.sharpness] as const),
-    ['raise', SHARPNESS_RANGE.min] as const,
-    ['raise', SHARPNESS_RANGE.max] as const,
+    ['sideSitHands', SHARPNESS_RANGE.min] as const,
+    ['sideSitHands', SHARPNESS_RANGE.max] as const,
   ])('从站立换到各个姿势，停稳后手臂不从袖子里顶出来，布不穿进人台、不穿过自己（%s，折痕锐度 %s）', async (id, sharpness) => {
     const fabric = sharpness === spec.fabric.sharpness ? spec.fabric : { ...spec.fabric, sharpness };
     const cloth = new ClothSimulation(gpu, mesh, fabric);

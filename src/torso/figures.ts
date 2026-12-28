@@ -11,27 +11,26 @@ import { CENTRAL_JOINTS, JOINT_SIDE, SIDES, TORSO_JOINTS, TORSO_PARENT, limbName
  * 形体由若干基本形（椭球、圆锥台）平滑合并而成，每个基本形刚性跟随一根骨骼。只写右侧，左侧沿 X 镜像。
  * 上半身人台（穿上衣）的基本形写在这里，在大腿根处平切，颈部顶端平切（没有头）；
  * 下半身人台（穿裤子、裙子）有腿和脚，在肋骨下平切，形体与腿部关节按真实人体的网格得到（legs.json）；
- * 全身人台（穿从肩垂到脚踝的长衣）与它取自同一个人体，腿就是它的腿，躯干和手臂在 body.json 中。
+ * 全身人台（穿套装：从肩垂到脚踝的长衣）与它取自同一个人体，腿就是它的腿，躯干和手臂在 body.json 中。
  */
 export const UPPER_FIGURES = ['male', 'female'] as const;
 /** 上衣可以选的体型 */
 export type UpperFigure = (typeof UPPER_FIGURES)[number];
-/** 穿上装的人台：两种体型的上半身，或全身 */
-export type TopFigure = UpperFigure | 'full';
-export const HALVES = ['upper', 'lower'] as const;
-export type Half = (typeof HALVES)[number];
+/** 服装的分类，各穿在一种人台上：上装、下装穿在上、下半身，套装穿在全身 */
+export const CATEGORIES = ['upper', 'lower', 'full'] as const;
+export type Category = (typeof CATEGORIES)[number];
 
 /** 离线生成的人台网格 */
 export type FormName = 'legs' | 'body';
 
 export interface Figure {
-  /** 有没有手臂。没有手臂的人台摆的是腿 */
+  /** 有没有手臂 */
   arms: boolean;
   /** 小臂中轴离身体至少多远才放得下袖子（米）：手臂的粗细加上这个人台穿的最厚的袖子 */
   sleeveRoom: number;
   /** 显示用的蒙皮网格（public/models/ 下的文件名，由 bench/ 离线生成）；null 时直接由基本形得到（dressForm.ts） */
   mesh: FormName | null;
-  /** 踩在地上（y = 0）或坐在凳子上：骨盆的高度由姿势得到（stool.ts）。没有腿的人台骨盆固定不动 */
+  /** 有完整的腿，踩在地上（y = 0）或坐在凳子上：骨盆的高度由姿势得到（stool.ts）。没有腿的人台骨盆固定不动 */
   grounded: boolean;
   /** 显示网格上可能着地的点。每行是静姿坐标，后接关节下标和权重对。 */
   support: readonly number[][];
@@ -262,12 +261,15 @@ const LEGS = legs as LegData & { support: number[][] };
 const upperFigure = (spec: UpperSpec) => build({ ...spec.joints, ...LEGS.joints }, spec, { arms: true, sleeveRoom: SLEEVE_ROOM.upper, mesh: null, center: CENTERS.upper });
 export const FIGURES = {
   /** 穿上装的 */
-  upper: { male: upperFigure(MALE), female: upperFigure(FEMALE), full: fullFigure(LEGS, body as BodyData, LEGS.support) } satisfies Record<TopFigure, Figure>,
+  upper: { male: upperFigure(MALE), female: upperFigure(FEMALE) } satisfies Record<UpperFigure, Figure>,
   lower: lowerFigure(LEGS, LEGS.support),
+  /** 穿套装的 */
+  full: fullFigure(LEGS, body as BodyData, LEGS.support),
 };
 
-export function figureFor(half: Half, upper: TopFigure): Figure {
-  return half === 'upper' ? FIGURES.upper[upper] : FIGURES.lower;
+/** upper：上装选的体型，另外两类只有一种人台 */
+export function figureFor(category: Category, upper: UpperFigure): Figure {
+  return category === 'upper' ? FIGURES.upper[upper] : FIGURES[category];
 }
 
 /** 按人台缓存，第一次用到时才算。 */

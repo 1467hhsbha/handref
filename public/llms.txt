@@ -1,6 +1,6 @@
 # HandRef
 
-> HandRef is a free 3D drawing reference for hand poses and clothing folds. It runs in the browser in Chinese, English and Japanese without registration. HandRef 可用于手势、上装和下装的绘画参考。
+> HandRef is a free 3D drawing reference for hand poses and clothing folds. It runs in the browser in Chinese, English and Japanese without registration. HandRef 可用于手势、上装、下装和套装的绘画参考。
 
 ## About HandRef and drawing references
 
@@ -11,6 +11,7 @@
 - [Hand poses](https://handref.top/?lang=en&subject=hands)
 - [Tops](https://handref.top/?lang=en&subject=upper)
 - [Bottoms](https://handref.top/?lang=en&subject=lower)
+- [Outfits](https://handref.top/?lang=en&subject=full)
 
 ## Features
 
@@ -21,7 +22,8 @@
 - Views: palm, back, thumb side, pinky side, or free rotation; adjustable focal length (telephoto to wide); background colours.
 - Clothing: tops (服装·上) — Choose men's or women's shirts, belted coats and down jackets. Choose long or short sleeves, select a slim, regular or loose fit and unbutton individual buttons from the collar down.
 - Clothing: bottoms (服装·下) — The female model wears a pleated skirt (30–85 cm below the waistband), a long skirt or trousers. Try standing, side sitting with the skirt tucked under the hips, sitting with knees together, squatting, W-sitting or sitting on your heels (seiza). Drag the joints to adjust the pose. Set the wind speed from 0 to 6 m/s, choose where it comes from and freeze the folds to study them from any angle.
-- Both clothing modes support joint adjustment, fabric stiffness, crease sharpness and pulling the fabric with the hand tool. Wind applies only to bottoms.
+- Clothing: outfits (服装·套装) — A full-length mannequin with hands wears a Song-style daxiushan robe or a yukata. Try standing, a zuoyi bow, reaching, twisting, side sitting or seiza, then drag the arms and legs to adjust the pose.
+- All clothing modes support joint adjustment, fabric stiffness, crease sharpness and pulling the fabric with the hand tool.
 - Webcam hand tracking: MediaPipe runs locally in the browser and the model mirrors the user's hand pose live; a countdown freezes the pose for further fine-tuning. Camera video is never uploaded.
 - Capture: export the current view as PNG.
 - Android app: an APK for Android 10 or later that works offline, linked from the About pages.

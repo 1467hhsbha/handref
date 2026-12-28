@@ -1,6 +1,6 @@
 import type { ArchiveAction } from '../garment/clothArchive';
 import { languages, LOCALES, MESSAGES, tr } from '../i18n';
-import { SUBJECTS, setFineTuning, type Subject, shownHalf, type AppState, type Store } from '../state';
+import { SUBJECTS, setFineTuning, type Subject, shownCategory, type AppState, type Store } from '../state';
 import { button, h, select, showWhen, toggleButton, watch } from './controls';
 
 /** 场景和语言常驻页头，独立于可更换背景、缩放的画布。 */
@@ -48,5 +48,5 @@ export function clothTools(store: Store<AppState>, run: (action: ArchiveAction) 
     if (garment.archive) timer = window.setTimeout(() => store.update((s) => { s.garment.archive = null; }), 2000);
   });
   const tools = h('div', { class: 'cloth-tools' }, pull, save, load, message);
-  return showWhen(store, tools, (s) => shownHalf(s) !== null && !s.garment.failure);
+  return showWhen(store, tools, (s) => shownCategory(s) !== null && !s.garment.failure);
 }

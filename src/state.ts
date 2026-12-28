@@ -1,21 +1,21 @@
 import type { ArchiveStatus } from './garment/clothArchive';
 import type { ClothFailure } from './garment/clothProtocol';
-import { GARMENT_KINDS, SLEEVE_LENGTH, defaultTuning, defaultWind, figureOf, type FabricTuning, type GarmentKind, type KindOf, type ShirtFit } from './garment/garments';
+import { GARMENT_KINDS, SLEEVE_LENGTH, defaultTuning, defaultWind, type FabricTuning, type GarmentKind, type KindOf, type ShirtFit } from './garment/garments';
 import type { WindState } from './garment/Wind';
 import type { HandStyle } from './hand/body';
 import type { JointAngles } from './hand/joints';
 import { anglesById } from './hand/presets';
 import type { HandSide } from './hand/skeleton';
 import type { Locale } from './i18n';
-import { approach } from './torso/limbRoom';
-import { figureFor, HALVES, type Figure, type Half, type UpperFigure } from './torso/figures';
+import { approach } from './torso/approach';
+import { figureFor, CATEGORIES, type Figure, type Category, type UpperFigure } from './torso/figures';
 import type { TorsoAngles } from './torso/joints';
 import { presetSeat, torsoAnglesById } from './torso/presets';
 import { GARMENT_POSES, defaultPose, hasPose } from './garment/poses';
 import { limbName, torsoJoint } from './torso/skeleton';
 
-/** 画什么（画面顶部的下拉选择）：手，或穿在半身人台上的衣服（服装·上、服装·下） */
-export const SUBJECTS = ['hands', ...HALVES] as const;
+/** 画什么（画面顶部的下拉选择）：手，或穿在人台上的一类衣服 */
+export const SUBJECTS = ['hands', ...CATEGORIES] as const;
 export type Subject = (typeof SUBJECTS)[number];
 /** 手的主体下显示单手还是双手 */
 export type HandsMode = 'single' | 'both';
@@ -46,10 +46,10 @@ export interface LightState {
 }
 
 /**
- * 半身人台上穿的衣服与姿势：关节角度（弧度，torso/joints.ts）与对应的预设（被微调后为 null），两者写的是同一份关节角度；
+ * 一类人台上穿的衣服与姿势：关节角度（弧度，torso/joints.ts）与对应的预设（被微调后为 null），两者写的是同一份关节角度；
  * editing：关节微调中选中的关节（torso/skeleton.ts 的下标），没有选中时为 null
  */
-export interface DressedHalf<K extends GarmentKind = GarmentKind> {
+export interface Dressed<K extends GarmentKind = GarmentKind> {
   kind: K;
   angles: TorsoAngles;
   presetId: string | null;
@@ -80,7 +80,7 @@ export interface AppState {
   presetId: Record<HandSide, string | null>;
   /**
    * 褶皱：上装人台、衬衫的版型，每件衣服各自调过的面料参数，
-   * 与各自穿哪件、什么姿势（DressedHalf）。
+   * 与各自穿哪件、什么姿势（Dressed）。
    * failure：本次布料计算的错误，仅用于提示和诊断，不保存到配置；
    * fineTuning：开启了关节微调，画面上显示可拖动的关节点；
    * held：风中定格，布停在这一刻
@@ -103,7 +103,7 @@ export interface AppState {
     /** 允许直接拖拽布面，和关节微调互斥。 */
     pulling: boolean;
     held: boolean;
-  } & { [H in Half]: DressedHalf<KindOf[H]> };
+  } & { [H in Category]: Dressed<KindOf[H]> };
 
   /** 手的摆放来源：预设摆放（单手居中、双手并排），或摄像头追踪到的位置与朝向 */
   source: PoseSource;
@@ -176,6 +176,7 @@ export function createInitialState(locale: Locale): AppState {
       held: false,
       upper: { kind: 'shirt', ...presetPose(defaultPose('shirt')), editing: null },
       lower: { kind: 'pleated', ...presetPose(defaultPose('pleated')), editing: null },
+      full: { kind: 'daxiushan', ...presetPose(defaultPose('daxiushan')), editing: null },
     },
     source: 'preset',
     tracking: { starting: null, frozen: false, timerSeconds: 5, countdown: null },
@@ -244,12 +245,11 @@ function writeAngles(s: AppState, angles: HandAngles): void {
   }
 }
 
-/** 画面上是哪半身的衣服；画的是手时为 null */
-export const shownHalf = (s: Readonly<AppState>): Half | null => (s.subject === 'hands' ? null : s.subject);
+/** 画面上是哪一类衣服；画的是手时为 null */
+export const shownCategory = (s: Readonly<AppState>): Category | null => (s.subject === 'hands' ? null : s.subject);
 
-/** 这半身的衣服穿在哪个人台上 */
-export const figureWorn = ({ garment }: Readonly<AppState>, half: Half, kind: GarmentKind = garment[half].kind): Figure =>
-  figureFor(half, figureOf(kind, garment.upperFigure));
+/** 这一类衣服穿在哪个人台上 */
+export const figureWorn = ({ garment }: Readonly<AppState>, category: Category): Figure => figureFor(category, garment.upperFigure);
 
 /** 换到的画面：主体，以及同时换上的衣服 */
 export interface Scene {
@@ -258,7 +258,7 @@ export interface Scene {
 }
 
 /** 这个画面里的人台；画手时为 null */
-export const sceneFigure = (s: Readonly<AppState>, { subject, kind }: Scene): Figure | null => (subject === 'hands' ? null : figureWorn(s, subject, kind));
+export const sceneFigure = (s: Readonly<AppState>, { subject }: Scene): Figure | null => (subject === 'hands' ? null : figureWorn(s, subject));
 
 /** 换画面 */
 export function setScene(s: AppState, { subject, kind }: Scene): void {
@@ -267,7 +267,7 @@ export function setScene(s: AppState, { subject, kind }: Scene): void {
 }
 
 /** 换衣服：特意选过、新衣服也能摆的姿势留着，否则用它的默认姿势。微调过的角度只在能摆的姿势相同的衣服之间保留 */
-function changeKind(worn: DressedHalf, kind: GarmentKind): void {
+function changeKind(worn: Dressed, kind: GarmentKind): void {
   const { presetId } = worn;
   const kept = presetId === null ? GARMENT_POSES[kind] === GARMENT_POSES[worn.kind] : presetId !== defaultPose(worn.kind) && hasPose(kind, presetId);
   Object.assign(worn, { kind }, kept ? null : presetPose(defaultPose(kind)));
@@ -283,13 +283,15 @@ export function setSubject(s: AppState, subject: Subject): void {
 }
 
 /** 打开微调时先选中的关节 */
-const FIRST_EDITED: Record<Half, number> = { upper: torsoJoint(limbName('elbow', 'right')), lower: torsoJoint(limbName('knee', 'right')) };
+const FIRST_EDITED: Record<Category, number> = {
+  upper: torsoJoint(limbName('elbow', 'right')), lower: torsoJoint(limbName('knee', 'right')), full: torsoJoint(limbName('elbow', 'right')),
+};
 
 /** 开关关节微调 */
 export function setFineTuning(s: AppState, on: boolean): void {
   s.garment.fineTuning = on;
   if (on) s.garment.pulling = false;
-  for (const half of HALVES) s.garment[half].editing = on ? FIRST_EDITED[half] : null;
+  for (const category of CATEGORIES) s.garment[category].editing = on ? FIRST_EDITED[category] : null;
 }
 
 /** 改动衣服、姿势或风：褶子都要重新算，不再定格 */
@@ -299,15 +301,15 @@ export function alterGarment(s: AppState, edit: (garment: AppState['garment']) =
   s.garment.held = false;
 }
 
-export function applyTorsoPreset(s: AppState, half: Half, id: string): void {
-  alterGarment(s, (garment) => Object.assign(garment[half], presetPose(id)));
+export function applyTorsoPreset(s: AppState, category: Category, id: string): void {
+  alterGarment(s, (garment) => Object.assign(garment[category], presetPose(id)));
 }
 
 /** 微调人台的姿势：写入改过的关节角度（弧度）。手臂碰到身体、两腿碰到一起就停在那里 */
-export function setTorsoAngles(s: AppState, half: Half, angles: TorsoAngles): void {
+export function setTorsoAngles(s: AppState, category: Category, angles: TorsoAngles): void {
   alterGarment(s, (garment) => {
-    const { angles: from } = garment[half];
-    Object.assign(garment[half], { angles: approach(figureWorn(s, half), from, angles), presetId: null });
+    const { angles: from } = garment[category];
+    Object.assign(garment[category], { angles: approach(figureWorn(s, category), from, angles), presetId: null });
   });
 }
 

@@ -1,6 +1,6 @@
 import { icon } from './icons';
 import { tr, type Messages } from '../i18n';
-import { setFineTuning, shownHalf, type AppState, type Store } from '../state';
+import { setFineTuning, shownCategory, type AppState, type Store } from '../state';
 import { button, h, showWhen, toggleButton } from './controls';
 
 type ViewId = keyof Messages['views'];
@@ -11,7 +11,7 @@ const TORSO_VIEWS = ['torso-front', 'torso-back', 'torso-left', 'torso-right'] a
 
 /** 画面底部的快捷栏：人台的关节微调开关 + 当前主体的四个方向的视角 + 截图 */
 export function createToolbar(store: Store<AppState>, onView: (id: string) => void, onCapture: () => void): HTMLElement {
-  const isGarment = (s: Readonly<AppState>) => shownHalf(s) !== null;
+  const isGarment = (s: Readonly<AppState>) => shownCategory(s) !== null;
   const views = (ids: readonly ViewId[], shown: (s: Readonly<AppState>) => boolean) =>
     ids.map((id) => showWhen(store, button(store, tr((m) => m.views[id]), () => onView(id), 'tool'), shown));
   const fineTune = toggleButton(store, tr((m) => m.garment.fineTune), { get: (s) => s.garment.fineTuning, set: setFineTuning }, 'tool');

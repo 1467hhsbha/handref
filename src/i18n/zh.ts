@@ -43,7 +43,7 @@ export const zh = {
     downloadIncomplete: (path: string, received: number, total: number) => `下载不完整：${path}（${received}/${total} 字节）`,
     unsupportedDevice: '这台设备上摄像头识别无法正常工作',
   },
-  subjects: { hands: '手', upper: '服装·上', lower: '服装·下' },
+  subjects: { hands: '手', upper: '服装·上', lower: '服装·下', full: '服装·套装' },
   hands: {
     title: '模型',
     single: '单手',
@@ -134,10 +134,11 @@ export const zh = {
     fineTuneHint: {
       upper: '拖动圆点摆姿势，或沿圆弧只转一个方向、沿圆环扭转，两端是活动极限；拖手腕动小臂，拖手肘动大臂。虚线的在身体后面',
       lower: '拖膝盖调大腿，拖脚踝调小腿，拖脚尖调脚。选中脚踝后，沿红弧屈伸，沿绿弧侧摆。坐姿微调时凳高固定。',
+      full: '拖动圆点摆姿势，或沿圆弧只转一个方向、沿圆环扭转。拖手腕动小臂，拖手肘动大臂；拖膝盖动大腿，拖脚踝动小腿，拖脚尖动脚。虚线的在身体后面，坐姿微调时凳高固定。',
     },
     presets: { standClasped: '站立', seizaHands: '正坐', sideSitHands: '侧坐', stand: '站立', bow: '作揖', akimbo: '叉腰', hold: '端物', reach: '前伸', raise: '举手', twist: '转身', upright: '站立', sit: '侧坐', kneesTogether: '并腿坐', squat: '蹲姿', wSit: '鸭子坐', seiza: '正坐' } as Record<string, string>,
     parts: { trunk: '躯干', 'arm-right': '右臂', 'arm-left': '左臂', 'leg-right': '右腿', 'leg-left': '左腿' },
-    joints: { pelvis: '骨盆', chest: '胸', shoulder: '肩', elbow: '肘', hip: '髋', knee: '膝', ankle: '踝' },
+    joints: { pelvis: '骨盆', chest: '胸', shoulder: '肩', elbow: '肘', wrist: '腕', hip: '髋', knee: '膝', ankle: '踝' },
     dofs: { flexion: '弯曲', lateral: '侧弯', swing: '侧摆', twist: '扭转', forward: '前抬', sideways: '侧抬', rotation: '内旋', pronation: '旋前', dorsiflexion: '勾脚' },
   },
   wind: {

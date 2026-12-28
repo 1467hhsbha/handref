@@ -1,9 +1,9 @@
-import { GARMENT_KINDS, KINDS, defaultTuning, defaultWind, stiffnessFixed, type FabricTuning, type GarmentKind } from '../garment/garments';
+import { GARMENT_KINDS, KINDS, OUTFIT_KINDS, TOP_KINDS, defaultTuning, defaultWind, stiffnessFixed, type FabricTuning, type GarmentKind } from '../garment/garments';
 import type { ClothRecord } from '../garment/clothArchive';
 import { CALM, type WindState } from '../garment/Wind';
-import { HALVES, type Half } from '../torso/figures';
+import { CATEGORIES, type Category } from '../torso/figures';
 import type { Settings } from '../settings';
-import { hasPose, standingPose } from '../garment/poses';
+import { defaultPose, hasPose, standingPose } from '../garment/poses';
 import { torsoAnglesById } from '../torso/presets';
 import { recutBottom } from './bottoms';
 import { rewriteCloths, rewriteSettings } from './rewrite';
@@ -41,6 +41,30 @@ function fixedStiffness(kind: GarmentKind, tuning: FabricTuning): boolean {
   return true;
 }
 
+/**
+ * 大袖衫、浴衣原来归在上装里，现在单独一类。正穿着的连同姿势搬过去，上装换回衬衫；
+ * 没穿着的，套装从默认的大袖衫开始。返回是否有改动
+ */
+function ownCategory({ garment, pose }: Settings): boolean {
+  if (garment.full) return false;
+  const upper = garment.upper as Omit<Settings['garment'][Category], 'kind'> & { kind: GarmentKind };
+  const worn = OUTFIT_KINDS.find((kind) => kind === upper.kind);
+  garment.full = worn ? { kind: worn, pose: upper.pose, seat: upper.seat } : { kind: 'daxiushan', pose: defaultPose('daxiushan') };
+  if (worn) {
+    Object.assign(upper, { kind: 'shirt', pose: defaultPose('shirt') });
+    delete upper.seat;
+    if (pose.subject === 'upper') pose.subject = 'full';
+  }
+  return true;
+}
+
+/** 布形存档里只有上装记体型，其余固定为 female：原来套装记着 full，下装记着存档时上装的体型。返回是否有改动 */
+function ownFigure({ options }: ClothRecord): boolean {
+  if ((TOP_KINDS as readonly string[]).includes(options.kind) || options.upperFigure === 'female') return false;
+  options.upperFigure = 'female';
+  return true;
+}
+
 /** 布形存档里的姿势同样换（见 ownPoses），角度随后由 presetAngles 更新。返回是否有改动 */
 function ownRecordPose(record: ClothRecord): boolean {
   const { presetId, options: { kind } } = record;
@@ -58,27 +82,27 @@ function presetAngles(record: ClothRecord): boolean {
   return true;
 }
 
-/** 各件衣服能摆的姿势原来按上下身分，现在各有各的：摆不了的换成它的站姿。返回是否有改动 */
-function ownPoses(worn: Settings['garment'][Half]): boolean {
+/** 各件衣服能摆的姿势会改：摆不了的换成它的站姿。返回是否有改动 */
+function ownPoses(worn: Settings['garment'][Category]): boolean {
   if (typeof worn.pose !== 'string' || hasPose(worn.kind, worn.pose)) return false;
   worn.pose = standingPose(worn.kind);
   return true;
 }
 
 /** 设置里存的是预设名，或微调过的角度。返回是否有改动 */
-const savedPose = ({ pose }: Settings['garment'][Half]): boolean => typeof pose !== 'string' && wristAngles(pose);
+const savedPose = ({ pose }: Settings['garment'][Category]): boolean => typeof pose !== 'string' && wristAngles(pose);
 
-type OldWind = { wind?: WindState | Partial<Record<GarmentKind, WindState>> } & Record<Half, { kind: string; wind?: WindState }>;
+type OldWind = { wind?: WindState | Partial<Record<GarmentKind, WindState>> } & Record<'upper' | 'lower', { wind?: WindState }>;
 
 /**
  * 风现在每件衣服各存一份。最早只有下装吹风，存在 garment.wind 上；后来上下装各存一份，存在 upper、lower 里。
- * 各件衣服沿用所在半身的风；大袖衫没有随旧格式发布过，用自己的默认。返回是否有改动
+ * 各件衣服沿用当时所在半身的风，浴衣那时是上装；大袖衫没有随旧格式发布过，用自己的默认。返回是否有改动
  */
 function windPerGarment(garment: OldWind): boolean {
   const { wind, upper, lower } = garment;
   if (wind && !('speed' in wind)) return false;
-  const old: Record<Half, WindState> = { upper: upper.wind ?? CALM, lower: (lower.wind ?? wind) as WindState };
-  garment.wind = Object.fromEntries(HALVES.flatMap((half) => KINDS[half].filter((kind) => kind !== 'daxiushan').map((kind) => [kind, { ...old[half] }])));
+  const spread = (kinds: readonly GarmentKind[], old: WindState) => kinds.map((kind) => [kind, { ...old }]);
+  garment.wind = Object.fromEntries([...spread([...KINDS.upper, 'yukata'], upper.wind ?? CALM), ...spread(KINDS.lower, (lower.wind ?? wind) as WindState)]);
   delete upper.wind;
   delete lower.wind;
   return true;
@@ -90,8 +114,11 @@ function windPerGarment(garment: OldWind): boolean {
  */
 export async function migrateStoredData(): Promise<void> {
   const results = await Promise.allSettled([
-    rewriteSettings(({ garment }) => [...HALVES.map((half) => savedPose(garment[half])), ...HALVES.map((half) => ownPoses(garment[half])), sleevePosition(garment), windPerGarment(garment), newGarments(garment), ...GARMENT_KINDS.map((kind) => fixedStiffness(kind, garment.tuning[kind]))].includes(true)),
-    rewriteCloths((record) => [wristAngles(record.angles), sleevePosition(record.options, record.options.kind === 'shirt'), fixedStiffness(record.options.kind, record.options.tuning), ownRecordPose(record), presetAngles(record), recutBottom(record)].includes(true)),
+    rewriteSettings((settings) => {
+      const { garment } = settings;
+      return [ownCategory(settings), ...CATEGORIES.map((category) => savedPose(garment[category])), ...CATEGORIES.map((category) => ownPoses(garment[category])), sleevePosition(garment), windPerGarment(garment as OldWind), newGarments(garment), ...GARMENT_KINDS.map((kind) => fixedStiffness(kind, garment.tuning[kind]))].includes(true);
+    }),
+    rewriteCloths((record) => [ownFigure(record), wristAngles(record.angles), sleevePosition(record.options, record.options.kind === 'shirt'), fixedStiffness(record.options.kind, record.options.tuning), ownRecordPose(record), presetAngles(record), recutBottom(record)].includes(true)),
   ]);
   // 浏览器禁用站点存储或记录损坏时，仍允许打开工具
   for (const r of results) if (r.status === 'rejected') console.warn('无法迁移 HandRef 本地数据', r.reason);

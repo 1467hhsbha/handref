@@ -44,7 +44,7 @@ export const ja: Messages = {
     downloadIncomplete: (path, received, total) => `ダウンロードが中断されました：${path}（${received}/${total} バイト）`,
     unsupportedDevice: 'この端末ではカメラで手の動きを認識できません。',
   },
-  subjects: { hands: '手', upper: 'トップス', lower: 'ボトムス' },
+  subjects: { hands: '手', upper: 'トップス', lower: 'ボトムス', full: '全身衣装' },
   hands: {
     title: 'モデル',
     single: '片手',
@@ -136,13 +136,14 @@ export const ja: Messages = {
     fineTuneHint: {
       upper: '丸い点をドラッグしてポーズを調整します。弧に沿うと一方向に曲がり、円に沿うとひねることができます。弧の両端が可動域の限界です。手首を動かすと前腕が、肘を動かすと上腕が動きます。破線は体の後ろにある部分です。',
       lower: '膝をドラッグすると太ももが、足首をドラッグするとすねが動きます。つま先を動かすと足の角度を調整できます。足首を選び、赤い弧で膝を曲げ伸ばしし、緑の弧で左右に振ります。座った姿勢では椅子の高さは変わりません。',
+      full: '丸い点をドラッグしてポーズを調整します。弧に沿うと一方向に曲がり、円に沿うとひねることができます。手首で前腕、肘で上腕、膝で太もも、足首ではすね、つま先で足が動きます。破線は体の後ろにある部分です。座った姿勢では椅子の高さは変わりません。',
     },
     presets: {
       standClasped: '立つ', seizaHands: '正座', sideSitHands: '横座り', stand: '立つ', bow: '拱手の礼', akimbo: '腰に手', hold: '物を持つ', reach: '前に伸ばす', raise: '手を上げる', twist: 'ひねる',
       upright: '立つ', sit: '横座り', kneesTogether: '膝を揃える', squat: 'しゃがむ', wSit: 'ぺたんこ座り', seiza: '正座',
     },
     parts: { trunk: '胴体', 'arm-right': '右腕', 'arm-left': '左腕', 'leg-right': '右脚', 'leg-left': '左脚' },
-    joints: { pelvis: '骨盤', chest: '胸', shoulder: '肩', elbow: '肘', hip: '股関節', knee: '膝', ankle: '足首' },
+    joints: { pelvis: '骨盤', chest: '胸', shoulder: '肩', elbow: '肘', wrist: '手首', hip: '股関節', knee: '膝', ankle: '足首' },
     dofs: { flexion: '曲げ', lateral: '横曲げ', swing: '横振り', twist: 'ひねり', forward: '前に上げる', sideways: '横に上げる', rotation: '内旋', pronation: '回内', dorsiflexion: 'つま先上げ' },
   },
   wind: {

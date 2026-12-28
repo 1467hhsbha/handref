@@ -5,7 +5,7 @@ import { limbJoints } from '../torso/bodyShape';
 import { PELVIS, SIDES, torsoJoint, type TorsoFrames } from '../torso/skeleton';
 
 /**
- * 只包住当前半身人台的实体。上下装共用全身骨架，不能直接用所有关节定取景范围。
+ * 只包住当前人台的实体。各类衣服共用全身骨架，不能直接用所有关节定取景范围。
  * 取景只跟随姿势和版型，不随布料每一帧的褶皱抖动。
  */
 export function garmentPoints({ figure, p, q }: TorsoFrames, spec: GarmentSpec): Vector3[] {
@@ -62,7 +62,7 @@ export function garmentPoints({ figure, p, q }: TorsoFrames, spec: GarmentSpec):
       const beyond = p[wrist].clone().sub(p[elbow]).normalize().setY(0).multiplyScalar(sleeve.span - arm);
       corners(p[wrist].clone().add(beyond).setY(p[wrist].y - sleeve.opening / 2), new Vector3(sleeve.opening / 4, sleeve.opening / 2, sleeve.opening / 4), (point) => points.push(point));
     }
-  } else if (spec.half === 'upper') {
+  } else if (spec.category === 'upper') {
     // 大衣下摆会低于人台，宽袖也可能超过手臂轮廓。
     const [width, depth] = spec.drape.hem;
     for (const x of [-width, width]) for (const z of [-depth, depth]) points.push(new Vector3(x, spec.hem, z));

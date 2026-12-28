@@ -11,12 +11,13 @@ import { presetSeat, torsoAnglesById, torsoAnglesFromSpec } from '../../src/tors
 import { dofArc, draggedPoint, handleAxes, ringThrough, slideAlong } from '../../src/torso/arcs';
 import { follow } from '../../src/torso/orbit';
 import { HANDLES, reach } from '../../src/torso/reach';
-import { approach, nearestClearance } from '../../src/torso/limbRoom';
+import { approach } from '../../src/torso/approach';
+import { nearestClearance } from '../../src/torso/limbRoom';
 import { SIDES, TORSO_JOINTS, TORSO_PARENT, limbName, torsoJoint, type TorsoFrames } from '../../src/torso/skeleton';
 import { loadTestForm } from '../assets';
 import { gpu } from '../gpu';
 import { selfCrossings } from '../selfIntersection';
-import { BODY, framesOf, specOf, meshOf } from './fixtures';
+import { BODY, OUTFIT_POSES, framesOf, specOf, meshOf } from './fixtures';
 import { inside, measureEdges } from './measure';
 import { simulate } from './playback';
 
@@ -28,6 +29,35 @@ function longestStretch(x: Float32Array, mesh: GarmentMesh): number {
 }
 
 describe('拖动关节点摆姿势', () => {
+  it.each([['left', 'upright', FIGURES.lower], ['right', 'upright', FIGURES.lower], ['left', 'standClasped', FIGURES.full], ['right', 'standClasped', FIGURES.full]] as const)('从侧面看并着的腿，往前上方拖膝盖：贴着另一条腿滑过去抬起来，不会卡住（%s，%s）', (side, id, figure) => {
+    const handle = HANDLES.lower.find(({ end }) => end === torsoJoint(limbName('knee', side)))!, start = torsoAnglesById(id);
+    const { p } = framesOf(start, figure), at = p[handle.end].clone(), pivot = p[TORSO_PARENT[handle.end]].clone();
+    const forward = TORSO_DOFS.find((d) => d.joint === handle.joint && d.key === 'forward')!.index;
+    const raised = Array.from({ length: 20 }, (_, i) => (i + 1) / 20).reduce<TorsoAngles>(
+      (angles, t) => reach(figure, handle, start, angles, follow(at, pivot, new Vector3(5, 0.9, 0), at.clone().add(new Vector3(0, 0.1 * t, 0.22 * t)))),
+      start,
+    );
+    expect(MathUtils.radToDeg(raised[forward] - start[forward])).toBeGreaterThan(25);
+    expect(Math.min(...nearestClearance(framesOf(raised, figure)))).toBeGreaterThanOrEqual(0);
+  });
+
+  it.each(['seizaHands', 'sideSitHands'])('手搭在腿上时，抬腿、弯腰都不被手挡住，手臂够得着时手留在腿上的原处（%s）', (id) => {
+    const figure = FIGURES.full, start = torsoAnglesById(id);
+    const [hip, wrist] = (['hip', 'wrist'] as const).map((joint) => torsoJoint(limbName(joint, 'right')));
+    const handOnThigh = (angles: TorsoAngles) => {
+      const { p, q } = framesOf(angles, figure);
+      return p[wrist].clone().sub(p[hip]).applyQuaternion(q[hip].clone().invert());
+    };
+    for (const [joint, by] of [['hip-right', 5], ['hip-right', -10], ['chest', 20], ['chest', -20]] as const) {
+      const dof = TORSO_DOFS.find((d) => d.joint === torsoJoint(joint) && (d.key === 'forward' || d.key === 'flexion'))!.index;
+      const to = start.map((a, i) => (i === dof ? a + MathUtils.degToRad(by) : a));
+      const posed = approach(figure, start, to);
+      expect(posed[dof], `${joint} ${by}`).toBe(to[dof]);
+      expect(handOnThigh(posed).distanceTo(handOnThigh(start)), `${joint} ${by}`).toBeLessThan(0.03);
+      expect(Math.min(...nearestClearance(framesOf(posed, figure))), `${joint} ${by}`).toBeGreaterThanOrEqual(0);
+    }
+  });
+
   const handleAt = (joint: 'shoulder' | 'elbow') => HANDLES.upper.find((h) => h.joint === torsoJoint(limbName(joint, 'right')))!;
   const place = (angles: TorsoAngles, joint: number) => framesOf(angles).p[joint].clone();
 
@@ -227,9 +257,9 @@ describe('拖动关节点摆姿势', () => {
     expect(result.filter((_, i) => i !== dof)).toEqual(start.filter((_, i) => i !== dof));
   });
 
-  it.each([...GARMENT_POSES.shirt.map((id) => [id, 'upper'] as const), ...GARMENT_POSES.pleated.map((id) => [id, 'lower'] as const)])('画面上各控制点的拖动弧线符合关节活动范围，摆动的从圆点经过、彼此走向不同，扭转的是正对镜头的圆环（%s）', (id, half) => {
-    const start = torsoAnglesById(id), figure = figureFor(half, 'female');
-    for (const handle of HANDLES[half]) {
+  it.each([...GARMENT_POSES.shirt.map((id) => [id, 'upper'] as const), ...GARMENT_POSES.pleated.map((id) => [id, 'lower'] as const), ...OUTFIT_POSES.map((id) => [id, 'full'] as const)])('画面上各控制点的拖动弧线符合关节活动范围，摆动的从圆点经过、彼此走向不同，扭转的是正对镜头的圆环（%s）', (id, category) => {
+    const start = torsoAnglesById(id), figure = figureFor(category, 'female');
+    for (const handle of HANDLES[category]) {
       const at = framesOf(start, figure).p[handle.end].clone();
       const swings: Vector3[] = [];
       for (const { index, twist } of jointDofs(handle.joint)) {

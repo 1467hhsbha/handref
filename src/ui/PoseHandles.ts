@@ -1,13 +1,13 @@
 import { MathUtils, Plane, Vector3, type PerspectiveCamera } from 'three';
 import { tr } from '../i18n';
-import { figureWorn, setTorsoAngles, shownHalf, type AppState, type DressedHalf, type Store } from '../state';
+import { figureWorn, setTorsoAngles, shownCategory, type AppState, type Dressed, type Store } from '../state';
 import { BodyShape } from '../torso/bodyShape';
-import { HALVES, perFigure, type Figure, type Half } from '../torso/figures';
+import { CATEGORIES, perFigure, type Figure, type Category } from '../torso/figures';
 import { TORSO_DOFS, TORSO_LOWER, TORSO_UPPER, type TorsoAngles } from '../torso/joints';
 import { ARC_STEP, apart, distanceTo, dofArc, handleAxes, draggedPoint, pointAlong, ringThrough, slideAlong, type Carried, type ScreenPoint } from '../torso/arcs';
 import { follow } from '../torso/orbit';
 import { HANDLES, reach, torsoFrames, type Handle } from '../torso/reach';
-import { TORSO_PARENT, torsoJoint } from '../torso/skeleton';
+import { TORSO_PARENT, isLegJoint, torsoJoint } from '../torso/skeleton';
 import { watch } from './controls';
 import { pointerRay } from './pointerRay';
 
@@ -59,11 +59,11 @@ const SIGHT_STEP = 0.008;
  */
 export class PoseHandles {
   readonly element = svg('svg', { class: 'pose-handles' });
-  private readonly dots = HALVES.flatMap((half) => HANDLES[half].map((handle) => {
+  private readonly dots = CATEGORIES.flatMap((category) => HANDLES[category].map((handle) => {
     const bone = svg('line', { class: 'pose-bone' });
     const grab = svg('circle', { class: 'pose-grab', r: GRAB });
     const dot = svg('circle', { class: 'pose-dot', r: DOT });
-    return { half, handle, bone, grab, dot };
+    return { category, handle, bone, grab, dot };
   }));
   private readonly arcs = Array.from({ length: Math.max(...this.dots.map((d) => handleAxes(d.handle).length)) }, () => {
     const group = svg('g', {});
@@ -113,36 +113,36 @@ export class PoseHandles {
     watch(store, (s) => {
       if (this.drag && (!this.visible || this.dressed.editing !== this.drag.handle.joint)) this.release();
       this.element.toggleAttribute('hidden', !this.visible);
-      const half = shownHalf(s);
-      for (const { half: of, handle, bone, grab, dot } of dots) {
-        for (const el of [bone, grab, dot]) el.toggleAttribute('hidden', of !== half);
-        dot.classList.toggle('active', of === half && handle.joint === s.garment[half].editing);
+      const category = shownCategory(s);
+      for (const { category: of, handle, bone, grab, dot } of dots) {
+        for (const el of [bone, grab, dot]) el.toggleAttribute('hidden', of !== category);
+        dot.classList.toggle('active', of === category && handle.joint === s.garment[category].editing);
       }
     });
   }
 
   private get visible(): boolean {
     const s = this.store.get();
-    return shownHalf(s) !== null && s.garment.fineTuning;
+    return shownCategory(s) !== null && s.garment.fineTuning;
   }
 
-  /** 画面上的是哪半身：只在看得见关节点时用 */
-  private get half(): Half {
-    return shownHalf(this.store.get())!;
+  /** 画面上的是哪一类：只在看得见关节点时用 */
+  private get category(): Category {
+    return shownCategory(this.store.get())!;
   }
 
   private get figure(): Figure {
-    return figureWorn(this.store.get(), this.half);
+    return figureWorn(this.store.get(), this.category);
   }
 
-  private get dressed(): Readonly<DressedHalf> {
-    return this.store.get().garment[this.half];
+  private get dressed(): Readonly<Dressed> {
+    return this.store.get().garment[this.category];
   }
 
   /** 选中的关节所对应的圆点；没有选中时为 undefined */
   private get selected(): Handle | undefined {
     const { editing } = this.dressed;
-    return HANDLES[this.half].find((h) => h.joint === editing);
+    return HANDLES[this.category].find((h) => h.joint === editing);
   }
 
   /** 每帧调用：圆点与圆弧跟随镜头与姿势 */
@@ -152,8 +152,8 @@ export class PoseHandles {
     const { p } = frames;
     this.bodyOf(this.figure).setPose(frames);
     const eye = this.space.toBody(this.figure, this.camera.position, new Vector3());
-    for (const { half, handle, bone, grab, dot } of this.dots) {
-      if (half !== this.half) continue;
+    for (const { category, handle, bone, grab, dot } of this.dots) {
+      if (category !== this.category) continue;
       const from = this.project(p[TORSO_PARENT[handle.end]]), to = this.project(p[handle.end]);
       write(bone, { x1: from.x, y1: from.y, x2: to.x, y2: to.y });
       for (const circle of [grab, dot]) write(circle, { cx: to.x, cy: to.y });
@@ -235,7 +235,7 @@ export class PoseHandles {
     let pressed: ScreenPoint = { x: 0, y: 0 };
     canvas.addEventListener('pointerdown', (e) => (pressed = { x: e.clientX, y: e.clientY }));
     canvas.addEventListener('click', (e) => {
-      if (this.visible && this.selected && apart(pressed, { x: e.clientX, y: e.clientY }) < CLICK_SLOP) this.store.update((s) => (s.garment[this.half].editing = null));
+      if (this.visible && this.selected && apart(pressed, { x: e.clientX, y: e.clientY }) < CLICK_SLOP) this.store.update((s) => (s.garment[this.category].editing = null));
     });
   }
 
@@ -257,14 +257,14 @@ export class PoseHandles {
       const point = draggedPoint(this.figure, handle, start, dof, this.space.toBody(this.figure, this.camera.position, new Vector3()), this.dressed.seat);
       this.drag = { pointerId, handle, along: { dof, point }, pose: this.dragAlong(point, start, dof, e) };
     }
-    this.store.update((s) => (s.garment[this.half].editing = handle.joint));
+    this.store.update((s) => (s.garment[this.category].editing = handle.joint));
   }
 
   /** 并腿时两脚的触摸范围常有重叠，按距圆心的距离选点。 */
   private nearestDot(e: PointerEvent): Handle {
     const { left, top } = this.element.getBoundingClientRect();
     const distance = (c: SVGCircleElement) => Math.hypot(c.cx.baseVal.value + left - e.clientX, c.cy.baseVal.value + top - e.clientY);
-    return this.dots.filter((d) => d.half === this.half).reduce((a, b) => distance(a.dot) <= distance(b.dot) ? a : b).handle;
+    return this.dots.filter((d) => d.category === this.category).reduce((a, b) => distance(a.dot) <= distance(b.dot) ? a : b).handle;
   }
 
   /** 指针下的圆弧所转的自由度：两条弧在圆点附近挨得很近，可点按的范围重叠，取最近的 */
@@ -299,7 +299,7 @@ export class PoseHandles {
     const eye = this.space.toBody(this.figure, this.camera.position, new Vector3());
     return (e) => {
       const pointer = this.space.toBody(this.figure, this.pointerOn(plane, e).add(offset), new Vector3());
-      const target = follow(at, pivot, eye, pointer, this.figure.arms);
+      const target = follow(at, pivot, eye, pointer, !isLegJoint(handle.joint));
       return reach(this.figure, handle, start, this.dressed.angles, target, this.dressed.seat);
     };
   }
@@ -308,7 +308,7 @@ export class PoseHandles {
     if (!this.drag || this.drag.pointerId !== e.pointerId) return;
     if (!(e.buttons & 1)) return this.release();
     const angles = this.drag.pose(e);
-    this.store.update((s) => setTorsoAngles(s, this.half, angles));
+    this.store.update((s) => setTorsoAngles(s, this.category, angles));
   }
 
   /** 指针所指的、平面上的点（场景空间）。平面正对镜头、在镜头前方，总有交点 */

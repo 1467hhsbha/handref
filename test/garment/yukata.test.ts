@@ -2,7 +2,7 @@ import { Ray, Vector3 } from 'three';
 import type { HandSide } from '../../src/hand/skeleton';
 import { describe, expect, it } from 'vitest';
 import { ClothSimulation } from '../../src/garment/ClothSimulation';
-import { figureOf, garmentSpec, type WrapSpec } from '../../src/garment/garments';
+import { garmentSpec, type WrapSpec } from '../../src/garment/garments';
 import { FIGURES } from '../../src/torso/figures';
 import { GARMENT_POSES } from '../../src/garment/poses';
 import { gpu } from '../gpu';
@@ -65,7 +65,7 @@ describe('平裁的衣服', () => {
   });
 
   it('旧数据选着男款时，浴衣仍按女式裁，穿在全身人台上', () => {
-    expect(meshOf('yukata').figure).toBe(FIGURES.upper[figureOf('yukata', 'male')]);
+    expect(meshOf('yukata').figure).toBe(FIGURES.full);
     expect(garmentSpec('yukata', 'regular', 'male')).toBe(robe);
   });
 

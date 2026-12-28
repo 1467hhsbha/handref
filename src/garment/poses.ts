@@ -7,8 +7,8 @@ export type PoseSet = readonly [PresetId, ...PresetId[]];
 
 const TOPS: PoseSet = ['stand', 'akimbo', 'hold', 'reach', 'raise', 'twist'];
 const BOTTOMS: PoseSet = ['upright', 'sit', 'kneesTogether', 'squat', 'wSit', 'seiza'];
-/** 大袖衫：以作揖代替端物 */
-const HANFU: PoseSet = ['stand', 'akimbo', 'bow', 'reach', 'raise', 'twist'];
+/** 大袖衫：以作揖代替端物，侧坐代替举手 */
+const HANFU: PoseSet = ['stand', 'akimbo', 'bow', 'reach', 'twist', 'sideSitHands'];
 /** 和服：站着时双手在身前交叠，另有双手放在腿上的两种坐姿 */
 const KIMONO: PoseSet = ['standClasped', 'reach', 'raise', 'twist', 'seizaHands', 'sideSitHands'];
 

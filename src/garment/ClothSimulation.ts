@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { TORSO_AXIS_Z } from './charts';
 import { BodyShape, armCones } from '../torso/bodyShape';
 import { vertexNormals } from '../math/normals';
-import { directlyClear } from '../torso/limbRoom';
+import { directlyClear } from '../torso/approach';
 import { PELVIS, TORSO_JOINT_COUNT, TORSO_CHILD, copyFrames, createFrames, interpolateFrames, torsoForwardKinematics, type TorsoFrames } from '../torso/skeleton';
 import { createTorsoPose, torsoPoseFromAngles } from '../torso/joints';
 import { standInFront } from '../torso/stool';
@@ -277,8 +277,10 @@ export class ClothSimulation {
     return true;
   }
 
-  /** 人台接着要到的姿态 */
+  /** 人台接着要到的姿态。目标不动时每帧都会收到同一个，不重复记：走不直的路要逐个检查（prepare），越积越多会越走越慢 */
   head(frames: TorsoFrames): void {
+    const last = this.route.at(-1);
+    if (last && this.body.travelTo(frames, last) <= BODY_REST && Math.abs(frames.stool - last.stool) <= BODY_REST) return;
     this.route.push(copyFrames(frames, createFrames(frames.figure)));
   }
 

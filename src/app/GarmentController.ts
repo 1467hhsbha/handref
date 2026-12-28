@@ -5,10 +5,10 @@ import { garmentPoints } from './garmentFraming';
 import { DressedForm, type GarmentMaterials } from '../garment/DressedForm';
 import { applyRecord, clothNames, readCloth, writeCloth, type ArchiveAction, type ArchiveStatus, type ClothRecord } from '../garment/clothArchive';
 import type { ClothFailure, ClothShape, DressedFrame, DressedGarment, DressOptions } from '../garment/clothProtocol';
-import { SLEEVE_LENGTH, figureOf, garmentSpec, sizedGarment, type GarmentKind, type GarmentSpec } from '../garment/garments';
+import { SLEEVE_LENGTH, garmentSpec, sizedGarment, type GarmentKind, type GarmentSpec } from '../garment/garments';
 import { standingAngles } from '../garment/poses';
 import { CALM, type WindState } from '../garment/Wind';
-import { shownHalf, type AppState, type Store } from '../state';
+import { shownCategory, type AppState, type Store } from '../state';
 import type { Seat } from '../torso/stool';
 import type { SkinnedForm } from '../torso/dressForm';
 import { figureFor, type Figure, type FormName } from '../torso/figures';
@@ -34,7 +34,7 @@ const sameOutfit = (a: Outfit, b: Outfit) =>
   a.tuning.stiffness === b.tuning.stiffness && a.tuning.sharpness === b.tuning.sharpness;
 
 /**
- * 褶皱：穿着衣服的半身人台（上半身或下半身），正对前方。姿态只由状态中的关节角度生成（预设、微调写的是同一份），每帧平滑逼近；
+ * 褶皱：穿着衣服的人台（上半身、下半身或全身），正对前方。姿态只由状态中的关节角度生成（预设、微调写的是同一份），每帧平滑逼近；
  * 布料在 Worker 中模拟（见 ClothClient），上装先随骨骼走，下装与腿同步显示。
  * 换衣或选预设从站立起步，手动微调沿用当前的布形。
  */
@@ -140,9 +140,9 @@ export class GarmentController {
   /** 画面上是人台时，状态变化后调用：换人台或衣服立即穿上，版型、面料参数变了稍后重新穿上（见 update）；更新目标姿态与风 */
   sync(s: AppState): void {
     const { fit, sleeve, tuning, fineTuning, held } = s.garment;
-    const half = shownHalf(s)!;
-    const { kind, angles, presetId, seat } = s.garment[half];
-    const upperFigure = figureOf(kind, s.garment.upperFigure);
+    const category = shownCategory(s)!;
+    const { kind, angles, presetId, seat } = s.garment[category];
+    const upperFigure = category === 'upper' ? s.garment.upperFigure : 'female';
     this.fixedSeat = presetId ? null : seat;
     this.rate = fineTuning ? EDITING_RATE : PRESET_RATE;
     this.wind = { ...s.garment.wind[kind] };
@@ -163,7 +163,7 @@ export class GarmentController {
       const requested = this.requested;
       this.requested = null;
       this.dress(outfit, requested);
-    } else if (kind !== this.worn?.kind || figureFor(half, upperFigure) !== this.frames.figure) this.dress(outfit);
+    } else if (kind !== this.worn?.kind || figureFor(category, upperFigure) !== this.frames.figure) this.dress(outfit);
     else if (sameOutfit(outfit, this.worn)) this.pending = null;
     else if (!this.pending || !sameOutfit(outfit, this.pending.outfit)) this.pending = { outfit, delay: REDRESS_DELAY };
     // 选预设会生成新角度数组，即使重选同一个动作也能重新起步。调风、切画风不会触发。
@@ -198,9 +198,9 @@ export class GarmentController {
   private record(): ClothRecord | null {
     const { worn, latest } = this;
     const s = this.store.get();
-    if (!worn || !latest || this.dressing || this.pending || s.subject !== worn.spec.half) return null;
+    if (!worn || !latest || this.dressing || this.pending || s.subject !== worn.spec.category) return null;
     const { spec, ...options } = worn;
-    const { angles, presetId, seat } = s.garment[spec.half];
+    const { angles, presetId, seat } = s.garment[spec.category];
     const { pattern, particles, pose } = latest;
     return { options, angles: angles.slice(), presetId, seat: seat?.id, wind: this.wind, shape: { pattern, particles, pose } };
   }
@@ -208,7 +208,7 @@ export class GarmentController {
   private matches(record: ClothRecord): boolean {
     const { options, presetId, angles, seat, wind } = record;
     const s = this.store.get();
-    if (!this.worn || this.pending || s.subject !== this.worn.spec.half) return false;
+    if (!this.worn || this.pending || s.subject !== this.worn.spec.category) return false;
     const current = s.garment[s.subject];
     const spec = garmentSpec(options.kind, options.fit, options.upperFigure);
     return sameOutfit(this.worn, { ...options, spec }) && presetId === current.presetId && seat === current.seat?.id &&
@@ -242,7 +242,7 @@ export class GarmentController {
     // 取打开弹窗时的完整求解帧。输入名称期间有风，布料可能已吹到别处。
     const snapshot = action === 'save' ? this.record() : null;
     if (action === 'save' && !snapshot) return this.notify('busy');
-    const current = () => worn === this.worn && this.store.get().subject === worn.spec.half;
+    const current = () => worn === this.worn && this.store.get().subject === worn.spec.category;
     try {
       const names = await clothNames(worn.kind);
       if (!current()) return;
@@ -289,7 +289,7 @@ export class GarmentController {
       return;
     }
     if (this.pending) this.dress(outfit);
-    if (outfit.spec.half === 'lower' && outfit.spec.style !== 'trousers') this.restartAtTarget('drape');
+    if (outfit.spec.category === 'lower' && outfit.spec.style !== 'trousers') this.restartAtTarget('drape');
   }
 
   update(dt: number): void {
@@ -353,7 +353,7 @@ export class GarmentController {
   private dress(outfit: Outfit, manual?: ClothRecord): void {
     this.drapeMesh = null;
     this.latest = this.autosave = this.restoring = null;
-    const figure = figureFor(outfit.spec.half, outfit.upperFigure);
+    const figure = figureFor(outfit.spec.category, outfit.upperFigure);
     if (figure !== this.frames.figure) {
       this.model.stand(figure);
       this.frames = createFrames(figure);
