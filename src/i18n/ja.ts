@@ -4,6 +4,7 @@ export const ja: Messages = {
   update: {
     available: '新しいバージョン',
     view: '見る',
+    download: 'ダウンロード',
   },
   app: {
     title: 'HandRef · 手のポーズと服の作画資料',

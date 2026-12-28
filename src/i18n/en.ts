@@ -4,6 +4,7 @@ export const en: Messages = {
   update: {
     available: 'New version',
     view: 'View',
+    download: 'Download',
   },
   app: {
     title: 'HandRef · Hand Poses and Clothing for Artists',

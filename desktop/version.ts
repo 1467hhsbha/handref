@@ -9,3 +9,6 @@ declare global {
 
 export const repository = 'moayuisuda/handref';
 export const releases = 'https://github.com/' + repository + '/releases';
+
+/** The APK of a release through the Xget proxy, because GitHub downloads are slow in mainland China. */
+export const apk = (version: string) => `https://xget-5sd.pages.dev/gh/${repository}/releases/download/v${version}/HandRef-android.apk`;

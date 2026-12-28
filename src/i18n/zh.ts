@@ -2,6 +2,7 @@ export const zh = {
   update: {
     available: '新版本',
     view: '查看',
+    download: '下载',
   },
   app: {
     title: 'HandRef · 手势与服装绘画参考',

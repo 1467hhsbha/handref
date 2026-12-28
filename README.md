@@ -77,7 +77,7 @@ Maintainers can run **Desktop release** from `main` in GitHub Actions. It builds
 
 [Download the latest APK](https://github.com/moayuisuda/handref/releases/latest/download/HandRef-android.apk). It requires Android 10 or later. Clothing also requires an up-to-date Android System WebView with WebGPU, which most devices provide from Android 12.
 
-The app in `mobile/` wraps the same `dist/` with Capacitor and runs offline. It saves captures to Pictures/HandRef and keeps its own local saves. Its version comes from `desktop/Cargo.toml`, and it uses the same update check as the desktop app.
+The app in `mobile/` wraps the same `dist/` with Capacitor and runs offline. It saves captures to Pictures/HandRef and keeps its own local saves. Its version comes from `desktop/Cargo.toml`, and it uses the same update check as the desktop app, but its update link downloads the new APK through the proxy below.
 
 Install the Android SDK (platform 36) and JDK 21, then set `ANDROID_HOME`. From the repository root, run
 
