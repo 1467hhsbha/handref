@@ -1,7 +1,7 @@
 import { OUTFIT_KINDS, SHIRT_FITS, garmentSpec, type GarmentKind, type GarmentSpec, type TopKind, type TopSpec } from '../../src/garment/garments';
 import { buildGarment, type GarmentMesh } from '../../src/garment/pattern';
 import { GARMENT_POSES } from '../../src/garment/poses';
-import { bindForm } from '../../src/torso/dressForm';
+import { bindForm, buildDressForm } from '../../src/torso/dressForm';
 import { FIGURES, UPPER_FIGURES, type Figure } from '../../src/torso/figures';
 import { createTorsoPose, torsoPoseFromAngles } from '../../src/torso/joints';
 import type { Support } from '../../src/torso/stool';
@@ -18,9 +18,9 @@ export const shirts = UPPER_FIGURES.flatMap((figure) => SHIRT_FITS.map((fit) => 
 export const framesOf = (angles: ArrayLike<number>, figure = BODY, seat: Support = true): TorsoFrames =>
   torsoForwardKinematics(torsoPoseFromAngles(angles, createTorsoPose()), createFrames(figure), seat);
 
-/** 蒙皮人台的显示网格 */
+/** 人台显示网格的静止形状与蒙皮 */
 export async function formSkin(figure: Figure) {
-  const form = await loadTestForm(figure.mesh!);
+  const form = figure.mesh ? await loadTestForm(figure.mesh) : buildDressForm(figure);
   return { points: form.getAttribute('position'), skin: bindForm(form, figure) };
 }
 

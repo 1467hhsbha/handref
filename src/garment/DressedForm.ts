@@ -56,8 +56,8 @@ export const bodyPoint = ({ center }: Figure, p: Vector3, out: Vector3): Vector3
 /**
  * 穿着衣服的人台。场景层级：
  *   root（人体空间 → 场景：缩放 TORSO_SCALE，人台的中心落在原点，见 scenePoint）
- *     ├ 各骨骼（人体空间中的位姿）└ 上半身人台跟随这根骨骼的一块（dressForm.ts）
- *     ├ 下半身、全身人台：按蒙皮跟随骨骼（dressForm.ts）
+ *     ├ 各骨骼（人体空间中的位姿）
+ *     ├ 人台：按蒙皮跟随骨骼，贴到布底下（dressForm.ts）
  *     ├ clothes
  *     │  ├ 衣服网格（连同皮带）：顶点由 Worker 算好（人体空间），再按蒙皮从那时的姿态带到当前姿态
  *     │  ├ 翻领：按蒙皮跟随骨骼（与衣服的领座同样的蒙皮）
@@ -82,8 +82,10 @@ export class DressedForm {
   /** 同一组骨骼的两种绑定姿态：翻领在版型姿态，衣服在最近一帧模拟结果的姿态 */
   private readonly skeleton: Skeleton;
   private readonly clothSkeleton: Skeleton;
-  /** 人台的网格：上半身是跟随各骨骼的几块，下半身、全身是一张蒙皮网格 */
-  private form: Mesh[] = [];
+  /** 人台：按蒙皮跟随骨骼的网格 */
+  private form!: { mesh: Mesh; posed: PosedForm };
+  /** 布料碰撞用的形体，人台贴合着它；穿上衣服才有，肘窝、膝窝里让出的缝由布料决定 */
+  private body: BodyShape | null = null;
   private readonly floor = support(FLOOR);
   private readonly stool = new Stool();
   private collar: SkinnedMesh | null = null;
@@ -94,8 +96,8 @@ export class DressedForm {
   private materials: GarmentMaterials | null = null;
   /** 最近一帧模拟结果对应的姿态 */
   private bound: TorsoFrames;
-  /** 蒙皮的人台。裙身只绑定骨盆，腿不能抢在布面之前穿过去，所以按布料的同一进度插值人台与凳面。 */
-  private skinned: { start: TorsoFrames; shown: TorsoFrames; form: PosedForm; body: BodyShape | null } | null = null;
+  /** 有腿的人台：裙身只绑定骨盆，腿不能抢在布面之前穿过去，所以按布料的同一进度插值人台与凳面。上半身人台为 null，直接摆成当前姿态 */
+  private trailing: { start: TorsoFrames; shown: TorsoFrames } | null = null;
   /** 正在过渡到的形状，与过渡开始时还差多少（位置、法线，在 bound 姿态下） */
   private readonly morphs = [new Morph('position'), new Morph('normal')] as const;
   /** 这次过渡已经走了多久、一共多久（秒） */
@@ -122,35 +124,21 @@ export class DressedForm {
   /** 切换人台，衣服随之脱下。返回还没有衣服结果时的绑定姿态 */
   stand(figure: Figure): TorsoFrames {
     this.undress();
-    for (const mesh of this.form) {
-      mesh.removeFromParent();
-      mesh.geometry.dispose();
-    }
-    this.skinned = figure.mesh
-      ? { start: createFrames(figure), shown: createFrames(figure), form: new PosedForm(this.forms(figure.mesh), figure), body: null }
-      : null;
-    if (this.skinned) {
-      const mesh = shade(new Mesh(this.skinned.form.geometry));
-      this.root.add(mesh);
-      this.form = [mesh];
-    } else {
-      this.form = this.standTrunk(figure);
-    }
-    for (const mesh of this.form) mesh.name = 'dress-form';
+    this.form?.mesh.removeFromParent();
+    this.form?.mesh.geometry.dispose();
+    const posed = new PosedForm(figure.mesh ? this.forms(figure.mesh) : buildDressForm(figure), figure);
+    const mesh = shade(new Mesh(posed.geometry));
+    mesh.name = 'dress-form';
+    this.root.add(mesh);
+    this.form = { mesh, posed };
+    this.body = null;
+    this.trailing = figure.grounded ? { start: createFrames(figure), shown: createFrames(figure) } : null;
     this.applyMaterials();
     scenePoint(figure, ORIGIN, this.root.position);
     this.floor.visible = figure.grounded;
     // 翻领的绑定姿态即版型姿态（在版型姿态下生成）
     bind(this.skeleton, patternFrames(figure));
     return (this.bound = createFrames(figure));
-  }
-
-  private standTrunk(figure: Figure): Mesh[] {
-    return buildDressForm(figure).map(({ joint, geometry }) => {
-      const mesh = shade(new Mesh(geometry));
-      this.bones[joint].add(mesh);
-      return mesh;
-    });
   }
 
   setMaterials(materials: GarmentMaterials): void {
@@ -170,9 +158,9 @@ export class DressedForm {
     return hit?.object === this.cloth && hit.face?.materialIndex === 0 ? hit : null;
   }
 
-  /** 蒙皮的人台跟着布料的进度走，镜头取景也要用同一帧的骨架。 */
+  /** 有腿的人台跟着布料的进度走，镜头取景也要用同一帧的骨架。 */
   get shownPose(): TorsoFrames | null {
-    return this.wearing && this.skinned ? this.skinned.shown : null;
+    return this.wearing && this.trailing ? this.trailing.shown : null;
   }
 
   /** 有衣服可以显示 */
@@ -193,7 +181,7 @@ export class DressedForm {
 
   /** 换一件衣服 */
   wear({ crevice, index, parts, uv, joints, weights, lineIds, sheet, trims }: DressedGarment): void {
-    if (this.skinned) this.skinned.body = new BodyShape(this.bound.figure, crevice);
+    this.body = new BodyShape(this.bound.figure, crevice);
     for (const mesh of [this.collar, this.buttons, this.shanks]) {
       if (!mesh) continue;
       mesh.removeFromParent();
@@ -219,7 +207,7 @@ export class DressedForm {
     const { skinIndex, skinWeight } = geometry.attributes;
     const carry = this.wearing && !immediate ? new LinearBlendSkin(this.bound, skinIndex.array, skinWeight.array) : null;
     readPose(pose, this.bound);
-    if (this.skinned) copyFrames(carry ? this.skinned.shown : this.bound, this.skinned.start);
+    if (this.trailing) copyFrames(carry ? this.trailing.shown : this.bound, this.trailing.start);
     carry?.setPose(this.bound);
     this.morphs[0].aim(geometry, positions, carry);
     this.morphs[1].aim(geometry, normals, carry);
@@ -239,11 +227,11 @@ export class DressedForm {
   /** 每帧调用，dt 为经过的时间（秒）：人台摆成当前姿态，衣服、翻领随骨骼走，褶子继续过渡，纽扣放到所钉的顶点上 */
   update(frames: TorsoFrames, dt: number, seatHeight: number): void {
     const left = this.duration > 0 ? Math.max(1 - (this.elapsed + dt) / this.duration, 0) : 0;
-    if (this.skinned) {
-      const { start, shown } = this.skinned;
+    if (this.trailing) {
+      const { start, shown } = this.trailing;
       frames = left ? interpolateFrames(start, this.bound, 1 - left, shown) : copyFrames(this.bound, shown);
-      if (this.skinned.body) this.skinned.form.update(this.skinned.body, frames);
     }
+    if (this.body) this.form.posed.update(this.body, frames);
     this.bones.forEach((bone, j) => {
       bone.quaternion.copy(frames.q[j]);
       bone.position.copy(frames.p[j]);
@@ -282,7 +270,7 @@ export class DressedForm {
     const { cloth, belt, form } = this.materials;
     this.cloth.material = [cloth, belt];
     for (const mesh of [this.collar, this.buttons, this.shanks]) if (mesh) mesh.material = cloth;
-    for (const mesh of [...this.form, this.floor, ...this.stool.children]) mesh.material = form;
+    for (const mesh of [this.form.mesh, this.floor, ...this.stool.children]) mesh.material = form;
   }
 }
 

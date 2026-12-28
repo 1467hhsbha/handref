@@ -28,7 +28,7 @@ export interface Figure {
   arms: boolean;
   /** 小臂中轴离身体至少多远才放得下袖子（米）：手臂的粗细加上这个人台穿的最厚的袖子 */
   sleeveRoom: number;
-  /** 显示用的蒙皮网格（public/models/ 下的文件名，由 bench/ 离线生成）；null 时直接由基本形得到（dressForm.ts） */
+  /** 显示用的蒙皮网格（public/models/ 下的文件名，由 bench/ 离线生成）；null 时由基本形得到（buildDressForm） */
   mesh: FormName | null;
   /** 有完整的腿，踩在地上（y = 0）或坐在凳子上：骨盆的高度由姿势得到（stool.ts）。没有腿的人台骨盆固定不动 */
   grounded: boolean;

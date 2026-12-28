@@ -1,4 +1,4 @@
-import { Box3, MathUtils, PerspectiveCamera, Vector3 } from 'three';
+import { Box3, MathUtils, Mesh, PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import { garmentPoints } from '../../src/app/garmentFraming';
 import { TORSO_VIEWS } from '../../src/app/views';
 import { scenePoint } from '../../src/garment/DressedForm';
@@ -47,26 +47,16 @@ describe('衣褶自动取景', () => {
       ...UPPER_FIGURES.map((id) => [FIGURES.upper[id], garmentSpec('shirt', 'regular', id)] as const),
       [FIGURES.full, specOf('daxiushan')] as const, [FIGURES.full, specOf('yukata')] as const, [FIGURES.lower, specOf('pleated')] as const,
     ]) {
-      const parts = figure.mesh ? null : buildDressForm(figure), skinned = figure.mesh ? await formSkin(figure) : null;
+      const { points, skin } = await formSkin(figure);
       for (const id of GARMENT_POSES[spec.kind]) {
         const pose = framesOf(torsoAnglesById(id), figure);
         const bounds = garmentPoints(pose, spec);
         // 用实际显示网格独立检查取景，避免只测用于估算范围的碰撞体。
         const mesh: Vector3[] = [];
-        if (parts) {
-          for (const { joint, geometry } of parts) {
-            const positions = geometry.getAttribute('position');
-            for (let i = 0; i < positions.count; i++) {
-              mesh.push(new Vector3().fromBufferAttribute(positions, i).applyQuaternion(pose.q[joint]).add(pose.p[joint]));
-            }
-          }
-        } else {
-          const { points, skin } = skinned!;
-          skin.setPose(pose);
-          for (let i = 0; i < points.count; i++) {
-            skin.apply(i, points.getX(i), points.getY(i), points.getZ(i), false, vertex, 0);
-            mesh.push(new Vector3().fromArray(vertex));
-          }
+        skin.setPose(pose);
+        for (let i = 0; i < points.count; i++) {
+          skin.apply(i, points.getX(i), points.getY(i), points.getZ(i), false, vertex, 0);
+          mesh.push(new Vector3().fromArray(vertex));
         }
         for (const point of mesh) scenePoint(figure, point, point);
         for (const [width, height, toolbar] of [[375, 326, 46], [948, 664, 54], [300, 405, 54]]) {
@@ -118,21 +108,32 @@ describe('人台的关节', () => {
     }
   });
 
-  it('全身人台显示的肩膀贴着布料碰撞的表面，不陷在里面，也不顶出去', async () => {
-    const figure = FIGURES.full, source = await loadTestForm('body');
-    const { position } = source.attributes, shoulder = figure.rest[torsoJoint('shoulder-left')];
-    const form = new PosedForm(source, figure), body = new BodyShape(figure);
-    for (const id of OUTFIT_POSES) {
-      form.update(body, framesOf(torsoAnglesById(id), figure));
-      const shown = form.geometry.attributes.position, depths: number[] = [];
-      for (let v = 0; v < position.count; v++) {
-        // 肩头：颈侧到三角肌外侧的上表面
-        if (position.getX(v) < 0.1 || position.getX(v) > shoulder.x + 0.06 || Math.abs(position.getY(v) - shoulder.y) > 0.04) continue;
-        depths.push(-body.distance(shown.getX(v), shown.getY(v), shown.getZ(v)));
+  it('有手臂的人台，肩、胸、背看得见的表面贴着布料碰撞的形体，不陷在里面，也不顶出去', async () => {
+    const ray = new Raycaster(), from = new Vector3(), down = new Vector3(0, -1, 0);
+    for (const figure of forms.filter(({ arms }) => arms)) {
+      const form = new PosedForm(figure.mesh ? await loadTestForm(figure.mesh) : buildDressForm(figure), figure);
+      const shown = new Mesh(form.geometry), body = new BodyShape(figure), { x, y } = figure.rest[torsoJoint('shoulder-left')];
+      for (const id of posesOn(figure)) {
+        const frames = framesOf(torsoAnglesById(id), figure);
+        form.update(body, frames);
+        const depths: number[] = [];
+        const look = (direction: Vector3) => {
+          ray.set(from, direction);
+          const [hit] = ray.intersectObject(shown);
+          if (hit) depths.push(-body.distance(hit.point.x, hit.point.y, hit.point.z));
+        };
+        // 从颈侧到三角肌外侧，由上往下、由前往后、由后往前看
+        for (let u = 0.09; u <= x + 0.05; u += 0.012) {
+          for (let w = -0.04; w <= 0.04; w += 0.02) {
+            look((from.set(u, 2.5, frames.p[torsoJoint('shoulder-left')].z + w), down));
+            for (const z of [1, -1]) look((from.set(u, y - 0.08 + w, 2 * z), new Vector3(0, 0, -z)));
+          }
+        }
+        depths.sort((a, b) => a - b);
+        const label = `${figure.mesh ?? 'upper'} ${id}`;
+        expect(depths[depths.length >> 1], label).toBeLessThan(0.004);
+        expect(depths[0], label).toBeGreaterThan(-0.004);
       }
-      depths.sort((a, b) => a - b);
-      expect(depths[depths.length >> 1], id).toBeLessThan(0.004);
-      expect(depths[0], id).toBeGreaterThan(-0.004);
     }
   });
 

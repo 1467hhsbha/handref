@@ -1,4 +1,5 @@
 import { BufferAttribute, BufferGeometry, Color, Mesh, type Object3D } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clipMesh } from '../math/clip';
 import { surfaceNets } from '../math/surfaceNets';
 import type { FabricFinish } from '../render/materials';
@@ -11,10 +12,10 @@ import { INFLUENCES, LinearBlendSkin } from './skinning';
 export const DRESS_FORM_COLOR = '#b9b4ab';
 export const DRESS_FORM_FINISH: FabricFinish = { roughness: 0.9, sheen: 0.35, sheenRoughness: 0.7, specularIntensity: 0.2, clearcoat: 0, clearcoatRoughness: 0 };
 /** 人台网格的采样间距（米）：人台大多被衣服盖住，露出的颈、腕、腰臀不需要更细 */
-const CELL = 0.008;
+const CELL = 0.012;
 
 /**
- * 下半身、全身人台的网格（人体空间，静止姿态），按蒙皮跟随骨骼。形体取自真实人体（bench/legs.ts、bench/body.ts）：
+ * 人台的网格（人体空间，静止姿态），按蒙皮跟随骨骼。上半身由基本形得到（buildDressForm）；下半身、全身的形体取自真实人体（bench/legs.ts、bench/body.ts）：
  * 腿、脚和敞开的衣襟里面常露在外面，要经得起看；布料碰撞用的是拟合它的基本形，深屈膝时还要同步处理脚跟对臀部的挤压。
  */
 export type SkinnedForm = BufferGeometry;
@@ -38,12 +39,15 @@ export class PosedForm {
   private readonly rest: Float32Array;
   private readonly posed: Float32Array;
   private readonly snug: Float32Array;
+  /** 要贴到布底下的顶点 */
+  private readonly covered: number[];
 
-  constructor(form: SkinnedForm, figure: Figure) {
+  constructor(form: SkinnedForm, private readonly figure: Figure) {
     this.skin = bindForm(form, figure);
     this.rest = Float32Array.from(form.attributes.position.array);
     this.posed = new Float32Array(this.rest.length);
     this.snug = snugness(form);
+    this.covered = Array.from(this.snug.keys()).filter((v) => this.snug[v] > 0);
     this.geometry = new BufferGeometry().setIndex(form.index)
       .setAttribute('color', form.attributes.color)
       .setAttribute('position', new BufferAttribute(this.posed, 3));
@@ -58,15 +62,13 @@ export class PosedForm {
     body.compressThighs(rest, posed);
     geometry.attributes.position.needsUpdate = true;
     geometry.computeVertexNormals();
-    for (let k = 0; k < FIT_STEPS; k++) {
-      body.fitSkin(posed, geometry.attributes.normal.array, this.snug);
-      geometry.computeVertexNormals();
-    }
+    let loose: ArrayLike<number> = this.covered;
+    for (let k = 0; k < FIT_STEPS; k++) loose = body.fitSkin(posed, geometry.attributes.normal.array as Float32Array, this.snug, !this.figure.mesh, loose);
     geometry.boundingSphere = null;
   }
 }
 
-/** 贴到布底下分几步走：肩头这样鼓着的地方法线不正对碰撞体的表面，一步走不到 */
+/** 贴到布底下分几步走：关节处平滑合并的距离不是真实的距离，一步走不到 */
 const FIT_STEPS = 2;
 
 /** 小腿、脚和手常露在外面，保持真实人体的形状；其余部位贴到布底下，按蒙皮权重过渡 */
@@ -87,36 +89,29 @@ function tint(geometry: BufferGeometry): BufferGeometry {
   return geometry.setAttribute('color', new BufferAttribute(colors, 3));
 }
 
-/** 上半身人台跟随一根骨骼的一块：几何体在骨骼的局部坐标中（静止姿态下以关节为原点） */
-export interface DressFormPart {
-  joint: number;
-  geometry: BufferGeometry;
-}
-
 /**
- * 上半身人台的网格：按骨骼分块，每块是那根骨骼上的基本形（bodyShape.ts）网格化，刚性跟随骨骼。
- * 各块的并集总在布料碰撞的形体（各骨骼之间也平滑合并）里面或表面上，任何姿态下人台都不会从衣服里露出来；
- * 若整体网格化再蒙皮，关节处（腋下、肘）的蒙皮与平滑合并的形体差出一两厘米，超过衬衫的厚度。
- * 代价是骨骼之间（颈根、肩、肘、腰）是两块的硬交线，像关节人台；这些地方大多在衣服里面。
+ * 上半身人台的网格：每根骨骼上的基本形（bodyShape.ts）各自网格化成一块，整块跟随那根骨骼，并成一张。
+ * 各块的并集总在布料碰撞的形体（各骨骼之间也平滑合并）里面或表面上；颈根、肩、肘、腰这些接缝处差出的一厘米，
+ * 由 PosedForm 贴合时补上：两块都移到平滑合并后的同一个表面上，看不出接缝
  */
-export function buildDressForm(figure: Figure): DressFormPart[] {
-  const parts: DressFormPart[] = [];
+export function buildDressForm(figure: Figure): SkinnedForm {
+  const parts: BufferGeometry[] = [];
   for (let joint = 0; joint < TORSO_JOINT_COUNT; joint++) {
     const shape = jointShape(figure, joint);
     if (!shape) continue;
     const whole = surfaceNets((x, y, z) => shape.distance(x, y, z), shape.bounds, CELL);
     const { positions, normals, index } = shape.cut ? clipMesh(whole, shape.cut) : whole;
-    const origin = figure.rest[joint];
-    for (let i = 0; i < positions.length; i += 3) {
-      positions[i] -= origin.x;
-      positions[i + 1] -= origin.y;
-      positions[i + 2] -= origin.z;
+    const count = positions.length / 3;
+    const joints = new Uint8Array(count * INFLUENCES), weights = new Uint8Array(count * INFLUENCES);
+    for (let k = 0; k < joints.length; k += INFLUENCES) {
+      joints[k] = joint;
+      weights[k] = 255;
     }
-    const geometry = new BufferGeometry();
-    geometry.setIndex(new BufferAttribute(index, 1));
-    geometry.setAttribute('position', new BufferAttribute(positions, 3));
-    geometry.setAttribute('normal', new BufferAttribute(normals, 3));
-    parts.push({ joint, geometry: tint(geometry) });
+    parts.push(new BufferGeometry().setIndex(new BufferAttribute(index, 1))
+      .setAttribute('position', new BufferAttribute(positions, 3))
+      .setAttribute('normal', new BufferAttribute(normals, 3))
+      .setAttribute('skinIndex', new BufferAttribute(joints, INFLUENCES))
+      .setAttribute('skinWeight', new BufferAttribute(weights, INFLUENCES, true)));
   }
-  return parts;
+  return tint(mergeGeometries(parts));
 }

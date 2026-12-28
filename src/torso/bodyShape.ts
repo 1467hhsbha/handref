@@ -324,24 +324,36 @@ export class BodyShape {
 
   /**
    * 把显示网格贴到碰撞体的表面：碰撞体拟合时宁大勿小，关节处又平滑合并着鼓起，显示的表面陷在里面几毫米到一厘米多，
-   * 衣服透明时看着就没挨着身体。各点沿法线往外移，只留 INSET 不顶到布；snug 为各点贴合的程度（0～1）
+   * 衣服透明时看着就没挨着身体。各点沿距离场的梯度移到表面下 INSET 处，不顶到布，法线随之改为表面的法线：
+   * 网格由几块拼成时，接缝两侧落在同一个表面上，朝向也一致。snug 为各点贴合的程度（0～1）。
+   * pieced：网格由互相插着的几块拼成（上半身），否则是一张连着的皮肤。
+   * 只处理 loose 中的顶点，返回这次移动了的：没有移动的已经贴着，再走一步时不必重算
    */
-  fitSkin(posed: Float32Array, normals: ArrayLike<number>, snug: ArrayLike<number>): void {
-    for (let v = 0, i = 0; v < snug.length; v++, i += 3) {
-      if (!snug[v]) continue;
+  fitSkin(posed: Float32Array, normals: Float32Array, snug: ArrayLike<number>, pieced: boolean, loose: ArrayLike<number>): number[] {
+    const moved: number[] = [];
+    for (let k = 0; k < loose.length; k++) {
+      const v = loose[k], i = v * 3;
       const x = posed[i], y = posed[i + 1], z = posed[i + 2];
       const mask = this.nearby(x, y, z, 0);
-      const depth = mask ? this.combine(x, y, z, mask) : 0;
-      const gap = (-depth - INSET) * snug[v];
-      if (gap <= 0) continue;
-      const nx = normals[i], ny = normals[i + 1], nz = normals[i + 2];
-      // 腋下、腿根的两面相对着，中间被平滑合并填满，往外走不会接近表面：那里不动，免得两面互相穿过
-      const rise = (this.distance(x + nx * gap, y + ny * gap, z + nz * gap, mask) - depth) / gap;
-      const move = gap * MathUtils.smoothstep(rise, 0.6, 0.95);
-      posed[i] += nx * move;
-      posed[i + 1] += ny * move;
-      posed[i + 2] += nz * move;
+      const depth = mask ? -this.combine(x, y, z, mask) : 0;
+      if (depth <= INSET || depth >= 1.5 * HIDDEN) continue;
+      this.gradient(x, y, z, mask, slope);
+      const steep = slope.length();
+      facing.fromArray(normals, i);
+      // 接缝处平滑合并填满的地方，表面与原来的面朝向不同。拼成的几块都要移到那个面上，只在梯度消失、没有该去的表面时不动；
+      // 连着的皮肤上那是腋下、并拢的两腿，两面相对着，朝向差得多的不动，免得都往中间挤、互相穿过
+      const agree = pieced ? MathUtils.smoothstep(steep, 0.3, 0.7) : MathUtils.smoothstep(facing.dot(slope), 0.6, 0.95);
+      // 藏在身体里面的面不该露出来
+      const share = snug[v] * agree * (1 - MathUtils.smoothstep(depth, HIDDEN, 1.5 * HIDDEN));
+      if (share === 0) continue;
+      const move = (share * (depth - INSET)) / (steep * steep);
+      facing.lerp(slope.divideScalar(steep), share).normalize().toArray(normals, i);
+      posed[i] += slope.x * steep * move;
+      posed[i + 1] += slope.y * steep * move;
+      posed[i + 2] += slope.z * steep * move;
+      moved.push(v);
     }
+    return moved;
   }
 
   /**
@@ -528,6 +540,8 @@ function transform(m: Float64Array, joint: number, x: number, y: number, z: numb
 
 /** 显示的人台陷在碰撞体里多深（米）：布的格子一两厘米，绷在弯曲的表面上时中间会凹进去一点 */
 const INSET = 0.0015;
+/** 比碰撞体的表面深过这么多的面藏在身体里面（米）：平滑合并最多把关节处鼓起一厘米多 */
+const HIDDEN = 0.02;
 
 /** 蒙皮权重的过渡尺度（米）：与基本形的平滑合并尺度相当 */
 const SKIN_FALLOFF = 0.03;
@@ -546,7 +560,7 @@ function nearest(mask: PartSet): number {
 }
 
 const rest = new Vector3();
-const relative = new Vector3();
+const relative = new Vector3(), slope = new Vector3(), facing = new Vector3();
 const center = new Vector3();
 const upper = new Vector3();
 const fore = new Vector3();

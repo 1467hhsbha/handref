@@ -20,16 +20,15 @@ function uncoveredForearm(cloth: ClothSimulation, frames: TorsoFrames): number {
   const covered = coverageAlong(cloth.surface, new Vector3(0, 0, 1));
   const point = new Vector3(), normal = new Vector3();
   let open = 0;
-  for (const { joint, geometry } of buildDressForm(frames.figure)) {
+  const { position: p, normal: n, skinIndex } = buildDressForm(frames.figure).attributes;
+  for (let i = 0; i < p.count; i++) {
+    const joint = skinIndex.getX(i);
     if (!TORSO_JOINTS[joint].startsWith('elbow')) continue;
-    const p = geometry.getAttribute('position'), n = geometry.getAttribute('normal');
-    for (let i = 0; i < p.count; i++) {
-      point.fromBufferAttribute(p, i);
-      // 前臂：离肘不到 20cm（再往外是手）
-      if (point.length() > 0.2) continue;
-      if (normal.fromBufferAttribute(n, i).applyQuaternion(frames.q[joint]).z < 0.3) continue;
-      if (!covered(point.applyQuaternion(frames.q[joint]).add(frames.p[joint]))) open++;
-    }
+    point.fromBufferAttribute(p, i).sub(frames.figure.rest[joint]);
+    // 前臂：离肘不到 20cm（再往外是手）
+    if (point.length() > 0.2) continue;
+    if (normal.fromBufferAttribute(n, i).applyQuaternion(frames.q[joint]).z < 0.3) continue;
+    if (!covered(point.applyQuaternion(frames.q[joint]).add(frames.p[joint]))) open++;
   }
   return open;
 }
