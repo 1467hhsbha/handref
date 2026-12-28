@@ -1,4 +1,5 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
+import { angleBetween } from '../math/rotation';
 import { JOINT_SIDE, TORSO_JOINT_COUNT, baseName, mirrorRotation, type TorsoJointName } from './skeleton';
 
 /**
@@ -118,6 +119,23 @@ export function torsoPoseFromAngles(angles: ArrayLike<number>, out: Quaternion[]
     if (JOINT_SIDE[joint] === 'left') mirrorRotation(q);
   }
   return out;
+}
+
+/** 离目标不到这么多弧度算作到位：整条手臂的末端差不到 0.1 毫米 */
+const ARRIVED = 1e-4;
+
+/**
+ * 姿态 pose 平滑逼近 target，led 为第一次平滑的结果，t 为这一帧走过的比例。
+ * 前后两次指数平滑（即临界阻尼的弹簧）：动作缓缓起步、缓缓停下；只平滑一次的话，一开始就是全速，像被猛地拽走。
+ * 指数逼近永远差一点点，快到时直接到位：姿态不再变化，画面上的人台才能停止重算
+ */
+export function approachPose(led: Quaternion[], pose: Quaternion[], target: readonly Quaternion[], t: number): void {
+  target.forEach((goal, i) => {
+    pose[i].slerp(led[i].slerp(goal, t), t);
+    if (angleBetween(led[i], goal) > ARRIVED || angleBetween(pose[i], goal) > ARRIVED) return;
+    led[i].copy(goal);
+    pose[i].copy(goal);
+  });
 }
 
 export const createTorsoPose = (): Quaternion[] => Array.from({ length: TORSO_JOINT_COUNT }, () => new Quaternion());

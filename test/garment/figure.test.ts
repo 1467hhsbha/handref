@@ -9,13 +9,13 @@ import { BodyShape } from '../../src/torso/bodyShape';
 import { poseArrays, readPose } from '../../src/garment/clothProtocol';
 import { PosedForm, buildDressForm } from '../../src/torso/dressForm';
 import { FIGURES, RIB_CUT, UPPER_FIGURES, type Figure } from '../../src/torso/figures';
-import { jointDofs, TORSO_DOFS, TORSO_LOWER, TORSO_UPPER, restTorsoAngles } from '../../src/torso/joints';
+import { approachPose, createTorsoPose, jointDofs, TORSO_DOFS, TORSO_LOWER, TORSO_UPPER, restTorsoAngles, torsoPoseFromAngles } from '../../src/torso/joints';
 import { GARMENT_POSES, standingAngles } from '../../src/garment/poses';
 import { presetSeat, torsoAnglesById } from '../../src/torso/presets';
 import { MAX_PARTS, PART, common, firstPart, meets, union, without } from '../../src/torso/partSet';
 import { nearestClearance } from '../../src/torso/limbRoom';
 import { FLOOR, STOOL, standInFront, visibleStoolHeight } from '../../src/torso/stool';
-import { PELVIS, SIDES, TORSO_JOINTS, TORSO_PARENT, limbName, createFrames, interpolateFrames, torsoJoint, type TorsoFrames } from '../../src/torso/skeleton';
+import { PELVIS, SIDES, TORSO_JOINTS, TORSO_PARENT, limbName, createFrames, interpolateFrames, torsoForwardKinematics, torsoJoint, type TorsoFrames } from '../../src/torso/skeleton';
 import { loadTestForm } from '../assets';
 import { BODY, OUTFIT_POSES, framesOf, formSkin, specOf, meshOf } from './fixtures';
 
@@ -99,6 +99,17 @@ describe('人台的关节', () => {
         const frames = framesOf(torsoAnglesById(id), figure);
         expect(new BodyShape(figure).setPose(frames).travelTo(readPose(poseArrays(frames), createFrames(figure))), id).toBeLessThan(5e-6);
       }
+    }
+  });
+
+  it.each([30, 60, 120])('换姿势几秒内完全停住，人台不再每帧重算（每秒 %i 帧）', (fps) => {
+    const figure = FIGURES.upper.female, frames = createFrames(figure), body = new BodyShape(figure);
+    const led = torsoPoseFromAngles(standingAngles('shirt'), createTorsoPose()), pose = led.map((q) => q.clone());
+    for (const id of GARMENT_POSES.shirt) {
+      const target = torsoPoseFromAngles(torsoAnglesById(id), createTorsoPose());
+      for (let k = 0; k < 2.5 * fps; k++) approachPose(led, pose, target, 1 - Math.exp(-7 / fps));
+      for (let k = 0; k < 2; k++) body.setPose(torsoForwardKinematics(pose, frames));
+      expect(body.stationary, id).toBe(true);
     }
   });
 

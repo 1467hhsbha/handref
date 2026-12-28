@@ -12,12 +12,11 @@ import { shownCategory, type AppState, type Store } from '../state';
 import type { Seat } from '../torso/stool';
 import type { SkinnedForm } from '../torso/dressForm';
 import { figureFor, type Figure, type FormName } from '../torso/figures';
-import { createTorsoPose, torsoPoseFromAngles, type TorsoAngles } from '../torso/joints';
+import { approachPose, createTorsoPose, torsoPoseFromAngles, type TorsoAngles } from '../torso/joints';
 import { TORSO_JOINT_COUNT, createFrames, torsoForwardKinematics, type TorsoFrames } from '../torso/skeleton';
 
 /**
- * 平滑速率（1/秒）：切换姿势时柔和过渡，衣服有时间跟上；微调时跟手。
- * 前后两次指数平滑（即临界阻尼的弹簧）：动作缓缓起步、缓缓停下；只平滑一次的话，一开始就是全速，像被猛地拽走
+ * 平滑速率（1/秒，见 approachPose）：切换姿势时柔和过渡，衣服有时间跟上；微调时跟手
  */
 const PRESET_RATE = 7;
 const EDITING_RATE = 60;
@@ -295,10 +294,7 @@ export class GarmentController {
   update(dt: number): void {
     if (this.pending && (this.pending.delay -= dt) <= 0) this.dress(this.pending.outfit);
     if (this.cloth.held) return;
-    const t = 1 - Math.exp(-this.rate * dt);
-    if (!this.dressing) {
-      for (let i = 0; i < TORSO_JOINT_COUNT; i++) this.current[i].slerp(this.led[i].slerp(this.target[i], t), t);
-    }
+    if (!this.dressing) approachPose(this.led, this.current, this.target, 1 - Math.exp(-this.rate * dt));
     const support = this.fixedSeat ?? (this.goal.board ? 'board' : this.goal.stool > 0);
     torsoForwardKinematics(this.current, this.frames, support);
     // 重新穿上时旧的衣服留在原来的姿势，等新的做好
