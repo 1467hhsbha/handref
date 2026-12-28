@@ -6,7 +6,7 @@ import { button, h, showWhen, text } from './controls';
 const EDGE_DOWNLOAD = 'https://www.microsoft.com/edge/mobile';
 const ANDROID = /Android/i.test(navigator.userAgent);
 
-/** 诊断只在用户点复制时生成，不上传，不包含页面地址和姿势数据。 */
+/** 用户可以复制诊断信息发给作者，不包含页面地址和姿势数据。错误另由 core/errorReport.ts 自动上报。 */
 export function clothNotice(store: Store<AppState>, retry: () => void): HTMLElement {
   const report = h('textarea', { readonly: '', rows: '4' });
   const manual = h('label', {}, text(store, tr((m) => m.garment.manualCopy)), report);

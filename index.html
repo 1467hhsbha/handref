@@ -25,6 +25,10 @@
         const onError = (event) => {
           if (event.target !== window && !event.target.matches?.('script[type="module"], link[rel="modulepreload"]')) return;
           clearTimeout(timer);
+          // 主程序没有运行，由这里上报。旧浏览器不支持脚本语法时也走到这一步。
+          const { target } = event;
+          const message = target === window ? `${event.message} ${event.filename}:${event.lineno}` : 'Failed to load ' + (target.src || target.href);
+          navigator.sendBeacon('https://handref.top/api/errors', JSON.stringify({ source: 'startup', message }));
           if (document.readyState === 'loading') document.addEventListener('readystatechange', () => show(true), { once: true });
           else show(true);
         };

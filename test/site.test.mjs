@@ -101,6 +101,7 @@ it('首页入口失败无需主程序即可重试，入口成功后停止监听�
   expect(html.indexOf(guard)).toBeLessThan(html.indexOf('<script type="module"'));
   const events = new Map();
   let timer, button, failed, reloads = 0;
+  const sendBeacon = vi.fn();
   const window = {
     addEventListener: (key, callback) => events.set(key, callback),
     removeEventListener: (key) => events.delete(key),
@@ -114,13 +115,16 @@ it('首页入口失败无需主程序即可重试，入口成功后停止监听�
     }),
   };
   runInNewContext(guard, {
-    window, document, location: { reload: () => reloads++ },
+    window, document, navigator: { sendBeacon }, location: { reload: () => reloads++ },
     setTimeout: callback => (timer = callback), clearTimeout: () => { timer = null; },
   });
   timer();
   expect(failed).toBe(false);
-  events.get('error')({ target: { matches: selector => selector.includes('script[type="module"]') } });
+  events.get('error')({ target: { src: '/assets/index.js', matches: selector => selector.includes('script[type="module"]') } });
   expect(failed).toBe(true);
+  const [endpoint, report] = sendBeacon.mock.calls[0];
+  expect(bundle).toContain(endpoint); // 与主程序上报到同一个地址
+  expect(JSON.parse(report)).toEqual({ source: 'startup', message: 'Failed to load /assets/index.js' });
   expect(button.textContent).toBe('重新加载');
   button.onclick();
   expect(reloads).toBe(1);

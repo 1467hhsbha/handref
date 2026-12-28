@@ -37,6 +37,7 @@ jobs:
           name: site
           path: |
             dist/
+            functions/
             scripts/verify-pages.mjs
           retention-days: 1
           if-no-files-found: error
@@ -69,6 +70,20 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: site
+      - name: Bind the error log database
+        env:
+          DATABASE_ID: ${{ vars.CLOUDFLARE_D1_ID }}
+        run: |
+          cat > wrangler.toml <<EOF
+          name = "handref"
+          pages_build_output_dir = "dist"
+          compatibility_date = "2026-01-01"
+
+          [[d1_databases]]
+          binding = "ERRORS"
+          database_name = "handref-errors"
+          database_id = "$DATABASE_ID"
+          EOF
       - name: Deploy build
         id: pages
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3

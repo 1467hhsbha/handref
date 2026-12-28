@@ -49,6 +49,9 @@ function compactWgsl(): Plugin {
   };
 }
 
+/** 网站、桌面和安卓应用同时发布，版本号只写在 desktop/Cargo.toml。 */
+const version = /^version = "(.+)"/m.exec(readFileSync('desktop/Cargo.toml', 'utf8'))![1];
+
 const localizedPages = ['index.html', ...LOCALES.map((id) => languages[id].about.slice(1) + 'index.html')];
 
 function pageLanguage(): Plugin {
@@ -89,6 +92,7 @@ function assetHeaders(): Plugin {
 }
 
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(version) },
   worker: { plugins: () => [compactWgsl()] },
   plugins: [publicFiles(), trackingAssets(), pageLanguage(), assetHeaders()],
   // 构建的页面：工具与说明页（bench 等开发工具页不参与构建）

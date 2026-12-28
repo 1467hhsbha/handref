@@ -39,6 +39,12 @@ const INITIAL_VIEW = { hands: 'back-34', upper: 'torso-34', lower: 'torso-34', f
  * 应用主体：持有渲染器与各子系统，把状态变化分发给它们，并驱动每帧更新。
  * 主体是手（单手、双手）或穿着衣服的人台（上装、下装、套装），同一时刻只显示一种；摄像头只用来追踪手。
  */
+/** 摄像头出错的原因：text 显示给用户，error 用于上报 */
+export interface CameraFailure {
+  error: Error;
+  text: LocalizedText;
+}
+
 export class App {
   readonly preview: WebcamPreview;
   /** 关节微调中画面上可拖动的关节点 */
@@ -63,7 +69,7 @@ export class App {
     private readonly store: Store<AppState>,
     private readonly models: SubjectModels,
     /** 摄像头开启或追踪出错时显示原因，重新开启或停止时清除（null） */
-    private readonly onCameraError: (text: LocalizedText | null) => void,
+    private readonly onCameraError: (failure: CameraFailure | null) => void,
     /** 记录最近的手部识别结果，供导出重放（网址带 ?record 时才有） */
     private readonly recorder: TrackingRecorder | null,
   ) {
@@ -83,7 +89,7 @@ export class App {
       (error) => {
         // 退出摄像头模式（apply 会收尾并清空状态），再显示出错原因
         this.store.update((s) => (s.source = 'preset'));
-        this.onCameraError((m) => m.errors.trackingFailed(errorText(error, m)));
+        this.onCameraError({ error, text: (m) => m.errors.trackingFailed(errorText(error, m)) });
       },
     );
     this.preview = new WebcamPreview(this.tracker.video);
@@ -189,10 +195,11 @@ export class App {
       // 摄像头相对手的方向要等检测到手才知道：先正对前方，检测到手时再对准一次
       this.view('front');
       this.aimAtWebcam = true;
-    } catch (error) {
+    } catch (cause) {
+      const error = cause as Error;
       this.tracker.stop();
       this.store.update((s) => (s.tracking.starting = null));
-      this.onCameraError((m) => m.errors.cameraFailed(errorText(error as Error, m)));
+      this.onCameraError({ error, text: (m) => m.errors.cameraFailed(errorText(error, m)) });
     }
   }
 

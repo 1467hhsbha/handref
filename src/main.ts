@@ -1,13 +1,14 @@
 import { countLaunch } from '../desktop/launch';
 import { watchForUpdates } from '../desktop/updates';
 import { SubjectModels } from './app/SubjectModels';
-import { App } from './app/App';
+import { App, type CameraFailure } from './app/App';
 import { FreezeTimer } from './app/FreezeTimer';
+import { createErrorReport, watchUncaughtErrors } from './core/errorReport';
 import { TrackingRecorder } from './tracking/TrackingRecorder';
 import { languages, MESSAGES, applyLocale, errorText, initialLocale, tr, type LocalizedText } from './i18n';
 import { migrateStoredData } from './migrate';
 import { loadSettings, persistSettings } from './settings';
-import { Store, SUBJECTS, sceneFigure, setScene, setSubject, type AppState, type Scene } from './state';
+import { Store, SUBJECTS, sceneFigure, setScene, setSubject, shownCategory, type AppState, type Scene } from './state';
 import { button, h, watch } from './ui/controls';
 import { clothNotice } from './ui/ClothNotice';
 import { createCountdown } from './ui/Countdown';
@@ -35,6 +36,16 @@ store.subscribe(({ locale }, prev) => {
   const url = new URL(location.href);
   url.searchParams.set('lang', locale);
   history.replaceState(history.state, '', url);
+});
+
+const report = createErrorReport(() => {
+  const s = store.get();
+  const category = shownCategory(s);
+  return category ? `${category}/${s.garment[category].kind}` : s.subject;
+});
+watchUncaughtErrors(report);
+store.subscribe(({ garment: { failure } }) => {
+  if (failure) report('garment ' + failure.reason, failure.detail);
 });
 
 const viewport = document.querySelector<HTMLElement>('#viewport')!;
@@ -104,6 +115,7 @@ async function choose(next: Scene) {
     reloadRequired = ready;
     retry.hidden = false;
     console.error(error);
+    report('load', error);
   }
   window.clearTimeout(slow);
   showStatus();
@@ -115,9 +127,11 @@ function start() {
   let error: LocalizedText | null = null;
   const renderError = () => (cameraError.textContent = error?.(MESSAGES[store.get().locale]) ?? '');
   store.subscribe((s, prev) => s.locale !== prev.locale && renderError());
-  const showError = (next: LocalizedText | null) => {
-    error = next;
+  const showError = (failure: CameraFailure | null) => {
+    error = failure && failure.text;
     renderError();
+    // 用户拒绝授权不是故障
+    if (failure && failure.error.name !== 'NotAllowedError') report('camera', failure.error);
   };
   // 网址带 ?record 时记录追踪数据并显示导出按钮（复现追踪问题用）
   const recorder = entry.searchParams.has('record') ? new TrackingRecorder() : null;
