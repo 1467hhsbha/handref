@@ -4,7 +4,7 @@
 const APPS = new Map([
   ['https://handref.top', 'web'],
   ['tauri://localhost', 'desktop'], // macOS
-  ['http://tauri.localhost', 'desktop'], // Windows
+  ['https://tauri.localhost', 'desktop'], // Windows，见 tauri.conf.json 的 useHttpsScheme
   ['https://localhost', 'android'],
 ]);
 
