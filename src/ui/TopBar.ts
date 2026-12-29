@@ -1,9 +1,10 @@
 import type { ArchiveAction } from '../garment/clothArchive';
-import { languages, LOCALES, MESSAGES, tr } from '../i18n';
+import { MESSAGES, tr } from '../i18n';
 import { SUBJECTS, setFineTuning, type Subject, shownCategory, type AppState, type Store } from '../state';
 import { button, h, select, showWhen, toggleButton, watch } from './controls';
+import { settingsMenu } from './SettingsMenu';
 
-/** 场景和语言常驻页头，独立于可更换背景、缩放的画布。 */
+/** 场景和设置常驻页头，独立于可更换背景、缩放的画布。 */
 export function mountTopBar(store: Store<AppState>, header: HTMLElement, choose: (subject: Subject) => void): void {
   const subjects = select(
     store,
@@ -11,19 +12,8 @@ export function mountTopBar(store: Store<AppState>, header: HTMLElement, choose:
     store.get().subject,
     choose,
   );
-  const locales = select(
-    store,
-    LOCALES.map((locale) => ({ value: locale, label: languages[locale].name })),
-    store.get().locale,
-    (locale) => store.update((s) => { s.locale = locale; }),
-  );
-  LOCALES.forEach((locale, i) => locales.children[i].setAttribute('lang', languages[locale].tag));
-  watch(store, ({ locale }) => {
-    const { subject, language } = MESSAGES[locale].app;
-    subjects.setAttribute('aria-label', subject);
-    locales.setAttribute('aria-label', language);
-  });
-  header.append(subjects, locales);
+  watch(store, ({ locale }) => subjects.setAttribute('aria-label', MESSAGES[locale].app.subject));
+  header.append(subjects, ...settingsMenu(store));
 }
 
 export function clothTools(store: Store<AppState>, run: (action: ArchiveAction) => void): HTMLElement {

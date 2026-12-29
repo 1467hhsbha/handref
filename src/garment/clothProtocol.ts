@@ -66,6 +66,8 @@ export interface DressOptions {
   pleatedLength: number | null;
   tuning: FabricTuning;
   unbuttoned: number;
+  /** 模型精度：网格点数是原来的几倍（DETAIL_RANGE） */
+  detail: number;
 }
 
 /** 按下时点中的显示三角形、重心坐标，以及指针从按下处移动的距离（人体空间，米）。 */

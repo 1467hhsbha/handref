@@ -7,7 +7,7 @@ import { FABRIC_ID, readPose, type ClothFailure, type ClothRequest, type ClothRe
 import { ClothSimulation } from './ClothSimulation';
 import type { Standing } from './ClothSolver';
 import type { Cut } from './cut';
-import { garmentSpec, sizedGarment, tunedFabric, type GarmentSpec } from './garments';
+import { garmentSpec, remeshed, sizedGarment, tunedFabric, type GarmentSpec } from './garments';
 import { buildGarment, type GarmentMesh } from './pattern';
 import { bakedStanding } from './standing';
 
@@ -18,8 +18,8 @@ import { bakedStanding } from './standing';
  */
 
 interface Pattern {
-  length: number | null;
-  sleeve: number;
+  /** 裁片时的裙长、袖长、精度 */
+  cut: string;
   mesh: GarmentMesh;
   /** 最近一次站好的布形，key 为当时的面料与解开的扣子 */
   worn?: { key: string; standing: Standing };
@@ -119,14 +119,15 @@ async function handle(data: ClothRequest): Promise<void> {
     // 消息串行处理，只缓存已成功打开的设备，失败后下一次穿衣重新申请。
     const opened = gpu ?? await openGpu();
     const spec = garmentSpec(data.kind, data.fit, data.upperFigure);
-    // 只保留最近一次裁好的裙长、袖长，拖动滑杆不会积累几十份网格。
-    const { pleatedLength: length, sleeve } = data;
+    // 只保留最近一次裁好的裙长、袖长、精度，拖动滑杆不会积累几十份网格。
+    const { pleatedLength, sleeve, detail } = data;
+    const cut = JSON.stringify([pleatedLength, sleeve, detail]);
     const cached = patterns.get(spec);
-    const last = cached?.length === length && cached.sleeve === sleeve ? cached : undefined;
+    const last = cached?.cut === cut ? cached : undefined;
     const key = JSON.stringify([data.tuning, data.unbuttoned]);
     // 裁片会占住线程几百毫秒，布形的文件在它之前就开始取。
     const standing = last?.worn?.key === key ? last.worn.standing : bakedStanding(data);
-    const pattern: Pattern = last ?? { length, sleeve, mesh: buildGarment(sizedGarment(spec, length, sleeve)) };
+    const pattern: Pattern = last ?? { cut, mesh: buildGarment(remeshed(sizedGarment(spec, pleatedLength, sleeve), detail)) };
     patterns.set(spec, pattern);
     const { mesh } = pattern;
     const worn = await standing;

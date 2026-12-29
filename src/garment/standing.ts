@@ -17,10 +17,10 @@ export const BAKED_KINDS = Object.keys(FILES) as BakedKind[];
 
 const isBaked = (kind: GarmentKind): kind is BakedKind => kind in FILES;
 
-/** 默认面料站好的布形。调过面料的布形不同，没有预先算好的，文件没取到时也一样：都由模拟从头穿上 */
-export async function bakedStanding({ kind, tuning }: Pick<DressOptions, 'kind' | 'tuning'>): Promise<Standing | undefined> {
+/** 默认面料、默认精度站好的布形。调过的布形或网格不同，没有预先算好的，文件没取到时也一样：都由模拟从头穿上 */
+export async function bakedStanding({ kind, tuning, detail }: Pick<DressOptions, 'kind' | 'tuning' | 'detail'>): Promise<Standing | undefined> {
   const { stiffness, sharpness } = defaultTuning(kind);
-  if (!isBaked(kind) || tuning.stiffness !== stiffness || tuning.sharpness !== sharpness) return;
+  if (!isBaked(kind) || detail !== 1 || tuning.stiffness !== stiffness || tuning.sharpness !== sharpness) return;
   const response = await fetch(FILES[kind]).catch(() => undefined);
   if (!response?.ok) return;
   // 这几件都没有扣子，不经过拨开门襟的那几步

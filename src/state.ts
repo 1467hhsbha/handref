@@ -94,6 +94,8 @@ export interface AppState {
     pleatedLength: number | null;
     /** 从领口往下，位 i 为 1 表示第 i + 1 颗纽扣解开。 */
     unbuttoned: number;
+    /** 模型精度：所有衣服的网格点数是原来的几倍（DETAIL_RANGE） */
+    detail: number;
     tuning: Record<GarmentKind, FabricTuning>;
     /** 吹着每件衣服的风 */
     wind: Record<GarmentKind, WindState>;
@@ -169,6 +171,7 @@ export function createInitialState(locale: Locale): AppState {
       sleeve: SLEEVE_LENGTH.max,
       pleatedLength: null,
       unbuttoned: 0,
+      detail: 1,
       tuning: Object.fromEntries(GARMENT_KINDS.map((kind) => [kind, defaultTuning(kind)])) as Record<GarmentKind, FabricTuning>,
       wind: Object.fromEntries(GARMENT_KINDS.map((kind) => [kind, defaultWind(kind)])) as Record<GarmentKind, WindState>,
       failure: null,

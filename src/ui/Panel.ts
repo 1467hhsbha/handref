@@ -8,7 +8,6 @@ import { HAND_STYLES } from '../hand/body';
 import { MESSAGES, tr, type Messages } from '../i18n';
 import {
   LIGHT_PRESETS,
-  BACKGROUNDS,
   RANGES,
   SHADING_MODES,
   SKIN_TONES,
@@ -562,5 +561,5 @@ function viewSection(store: S): HTMLElement {
     { ...RANGES.fov, format: deg, ends: [tr((m) => m.view.telephoto), tr((m) => m.view.wide)] },
     view('fov'),
   );
-  return section(store, 'view', tr((m) => m.view.title), [fov, row(store, tr((m) => m.view.background), swatches(store, BACKGROUNDS, view('background')))]);
+  return section(store, 'view', tr((m) => m.view.title), [fov]);
 }

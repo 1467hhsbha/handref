@@ -9,11 +9,19 @@ export const ja: Messages = {
   app: {
     title: 'HandRef · 手のポーズと服の作画資料',
     subject: '描く対象',
-    language: '表示言語',
     about: '概要',
     loading: '手のモデルを読み込んでいます…',
     retry: '再試行',
     loadFailed: (reason) => `読み込めませんでした：${reason}`,
+  },
+  settings: {
+    title: '設定',
+    language: '表示言語',
+    background: '背景色',
+    detail: 'モデル精度',
+    coarse: '粗い',
+    fine: '細かい',
+    detailHelp: '布のメッシュの細かさで、すべての衣服に適用されます。細かいほどシワが細かく滑らかになりますが、GPU の負荷が増え、着替えにも時間がかかります。重いときは粗くしてください。',
   },
   views: {
     back: '手の甲',
@@ -194,10 +202,9 @@ export const ja: Messages = {
     rim: 'リムライト',
   },
   view: {
-    title: 'カメラと背景',
+    title: 'カメラ',
     perspective: '遠近感',
     telephoto: '望遠',
     wide: '広角',
-    background: '背景色',
   },
 };

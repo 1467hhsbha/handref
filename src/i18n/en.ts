@@ -9,11 +9,19 @@ export const en: Messages = {
   app: {
     title: 'HandRef · Hand Poses and Clothing for Artists',
     subject: 'Subject',
-    language: 'Language',
     about: 'About',
     loading: 'Loading hand model…',
     retry: 'Retry',
     loadFailed: (reason) => `Failed to load: ${reason}`,
+  },
+  settings: {
+    title: 'Settings',
+    language: 'Language',
+    background: 'Background',
+    detail: 'Detail',
+    coarse: 'Coarse',
+    fine: 'Fine',
+    detailHelp: 'How dense the cloth mesh is, for every garment. Finer gives smaller, smoother folds but needs more graphics power and takes longer to dress. If it stutters, go coarser.',
   },
   views: {
     back: 'Back',
@@ -192,6 +200,5 @@ export const en: Messages = {
     perspective: 'Perspective',
     telephoto: 'Telephoto',
     wide: 'Wide',
-    background: 'Background',
   },
 };

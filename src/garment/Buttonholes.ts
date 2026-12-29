@@ -23,6 +23,15 @@ interface Seat {
   across: Vector2;
 }
 
+/** 一片三角形的外圈：每个顶点沿外圈走到的下一个。两侧都在片内的边不是外圈 */
+function rimOf(faces: number[]): Map<number, number> {
+  const inner = new Set(faces.map((a, i) => `${a},${faces[i % 3 === 2 ? i - 2 : i + 1]}`));
+  return new Map(faces.flatMap((a, i) => {
+    const b = faces[i % 3 === 2 ? i - 2 : i + 1];
+    return inner.has(`${b},${a}`) ? [] : [[a, b] as const];
+  }));
+}
+
 /** 在细分曲面上挖掉每个扣眼中心的一圈三角形，沿孔边重新剖分。中心仍用作求解和定位的参考点。 */
 export class Buttonholes {
   readonly index: Uint32Array;
@@ -47,28 +56,25 @@ export class Buttonholes {
     this.buttons = buttons;
     this.exits = new Float32Array(buttons.length * 3);
     this.axes = new Float32Array(buttons.length * 3);
-    const rings = new Map([...buttons].map((c) => [c, { edges: new Map<number, number>(), faces: [] as number[] }]));
+    const rings = new Map([...buttons].map((c) => [c, [] as number[]]));
     const index: number[] = [], uv: number[] = [], source: number[] = [];
     const { cut } = surface;
     const { index: faces, vertex } = cut;
     const point = (v: number) => new Vector2().fromArray(cut.uv, v * 2);
-    // 一个扣眼可能跨过第一圈细分边。沿原网格的对边和细分中点取完整外圈，保留与邻面的共边。
+    // 细分把每个三角形原位分成同样多个。一个扣眼可能跨过第一圈细分边，取原网格里围着它的整圈三角形。
+    const parts = faces.length / coarse.index.length;
     for (let t = 0; t < coarse.index.length; t += 3) {
       let i = 0;
       while (i < 3 && !rings.has(coarse.index[t + i])) i++;
       if (i === 3) {
-        for (let j = 0; j < 12; j++) index.push(faces[4 * t + j]);
+        for (let j = 0; j < 3 * parts; j++) index.push(faces[parts * t + j]);
         continue;
       }
-      const ring = rings.get(coarse.index[t + i])!;
-      ring.faces.push(...faces.subarray(4 * t, 4 * t + 12));
-      const a = (i + 1) % 3, b = (i + 2) % 3;
-      const mid = faces[4 * t + 3 * a + 1];
-      ring.edges.set(coarse.index[t + a], mid).set(mid, coarse.index[t + b]);
+      rings.get(coarse.index[t + i])!.push(...faces.subarray(parts * t, parts * (t + 3)));
     }
     const start = index.length;
     buttons.forEach((c, i) => {
-      const { edges, faces: patchFaces } = rings.get(c)!;
+      const patchFaces = rings.get(c)!, edges = rimOf(patchFaces);
       const ids = [edges.keys().next().value!];
       while (ids.length < edges.size) ids.push(edges.get(ids[ids.length - 1])!);
       const outline = ids.map(point);

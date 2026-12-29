@@ -26,7 +26,7 @@ async function worker(requestAdapter?: () => Promise<unknown>) {
   await import('../src/garment/cloth.worker');
   return async (id: number, kind: 'shirt' | 'pleated' | 'yukata' = 'shirt') => {
     receive.mockClear();
-    scope.onmessage!({ data: { type: 'dress', id, kind, upperFigure: 'female', fit: 'regular', sleeve: 2, pleatedLength: null, tuning: defaultTuning(kind), unbuttoned: 0 } });
+    scope.onmessage!({ data: { type: 'dress', id, kind, upperFigure: 'female', fit: 'regular', sleeve: 2, pleatedLength: null, tuning: defaultTuning(kind), unbuttoned: 0, detail: 1 } });
     await vi.waitFor(() => expect(receive).toHaveBeenCalledTimes(1), { timeout: 15000 });
     return receive.mock.calls[0][0];
   };

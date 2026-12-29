@@ -94,6 +94,8 @@ interface CommonSpec {
   kind: GarmentKind;
   /** 网格的边长（米）：褶子越细需要越密 */
   cell: number;
+  /** 模型精度调低时，边长最多放到这么大（米）。不设就不限 */
+  coarsest?: number;
   fabric: Fabric;
   /** 羽绒服的绗缝；其他衣服为 null */
   quilting: Quilting | null;
@@ -229,11 +231,19 @@ export interface PleatedSpec extends CommonSpec {
   /** 褶的个数；每个褶用多宽的布（展开，米） */
   pleats: number;
   pitch: number;
+  /** 每个褶横着分几格，从上到下三段：紧挨着腰头叠起的几层、裙身、过膝处 */
+  folds: Record<'stack' | 'body' | 'knee', PleatCells>;
   /** 裙身往外撑开的角度（弧度）：从腰到胯（腰头下 yoke.depth 米以内）撑得开，往下小一些。撑得越开，露在外面的褶面越宽 */
   yoke: { depth: number; flare: number };
   flare: number;
   /** 折痕不受力时的夹角离展平有多远（弧度）：越接近 π 褶合得越拢 */
   crease: number;
+}
+
+/** 露在外面连同压在下面的一层（顺着走）、折回来的一层各分几格 */
+export interface PleatCells {
+  forward: number;
+  back: number;
 }
 
 /** 长裙：圆裙裁法，从腰到裙摆是一片扇形，多出的布自己垂成一道道大褶 */
@@ -611,6 +621,8 @@ const yukata: RobeSpec = {
   skirt: [[0.98, 0.18, 0.128, 0.018], [0.9, 0.196, 0.13, 0.002], [0.6, 0.182, 0.132, 0.012], [0.04, 0.162, 0.14, 0.02]],
   obi: { top: 1.227, bottom: 1.082, bow: { span: 0.3, width: 0.145 } },
   cell: 0.019,
+  // 帯里叠着七层布，层与层只隔 3 毫米，格子再粗就互相穿过
+  coarsest: 0.027,
   fabric: FABRICS.yukata,
   quilting: null,
 };
@@ -645,6 +657,7 @@ const pleated: PleatedSpec = {
   length: 0.46,
   pleats: 20,
   pitch: 0.105,
+  folds: { stack: { forward: 5, back: 3 }, body: { forward: 4, back: 2 }, knee: { forward: 5, back: 3 } },
   yoke: { depth: 0.16, flare: 0.44 },
   flare: 0.2,
   crease: 1.7 * RIGHT_ANGLE,
@@ -750,6 +763,22 @@ function resizeSleeve(base: TopSpec, arm: number): TopSpec {
 export function sizedGarment(spec: GarmentSpec, pleatedLength: number | null, sleeve = SLEEVE_LENGTH.max): GarmentSpec {
   if (spec.style === 'tailored') return resizeSleeve(spec, sleeve);
   return spec.style === 'pleated' && pleatedLength !== null ? resizePleats(spec, pleatedLength) : spec;
+}
+
+/** 网格点数是版型原本的几倍，对所有衣服生效：最精细就是版型定的疏密，只能往粗调 */
+export const DETAIL_RANGE = { min: 0.25, max: 1 };
+
+/**
+ * 网格的点数减到原来的 detail 倍，成衣尺寸不变。百褶裙的竖线要落在折痕上，每个褶按整数格减，横线跟着走；
+ * 腰头和紧挨着它叠起的几层（cell、stack）不变：那几层只隔几毫米，换了疏密就会互相穿过。
+ * 过膝处（knee）也不变：坐、跪时它堆在脚边，粗了会揉成一团
+ */
+export function remeshed(spec: GarmentSpec, detail: number): GarmentSpec {
+  if (detail === 1) return spec;
+  const share = Math.sqrt(detail);
+  if (spec.style !== 'pleated') return { ...spec, cell: Math.min(spec.cell / share, spec.coarsest ?? Infinity) };
+  const { forward, back } = spec.folds.body;
+  return { ...spec, folds: { ...spec.folds, body: { forward: Math.round(forward * share), back: Math.round(back * share) } } };
 }
 
 /** 改长时保留原版的裙摆围度。布幅和褶数固定，按原角度一直外扩会把折回去的褶底耗尽。 */

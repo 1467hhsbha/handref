@@ -60,9 +60,7 @@ async function check() {
   if (!isSecureContext || !navigator.gpu) throw Error('WebGPU unavailable');
   const saving = window.testPhase === 'save';
   const menu = await wait(() => document.querySelector('header select'), 'Menu');
-  const locale = document.querySelector('header select + select');
-  locale.value = 'en';
-  locale.dispatchEvent(new Event('change'));
+  document.querySelector('#settings [lang="en"]').click();
   const subject = saving ? 'hands' : 'lower';
   report('opening ' + subject);
   if (menu.value !== subject) {

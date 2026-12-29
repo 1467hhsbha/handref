@@ -99,7 +99,8 @@ const PROGRAMS = [
       dampContacts: ['params', 'x', 'contacts', 'counts', 'sum', 'touching', 'velocity', 'restPosition'],
       applyDamping: ['params', 'sum', 'velocity', 'bound'],
       pushLimbs: ['params', 'x', 'sum', 'faces', 'limbs', 'substep'],
-      applyLimbs: ['params', 'x', 'sum'],
+      pushBoard: ['params', 'x', 'sum', 'faces', 'substep'],
+      applyFaces: ['params', 'x', 'sum'],
     },
   },
 ] as const satisfies { code: string; kernels: Record<string, readonly string[]> }[];

@@ -159,15 +159,17 @@ export interface SliderSpec<T> {
   format?: (v: number) => string;
   /** 滑杆左右两侧的说明（如「长焦」「广角」） */
   ends?: [Text<T>, Text<T>];
+  /** 标题旁加一个小问号，点开后在滑杆下面显示这段说明 */
+  help?: Text<T>;
 }
 
 export function slider<T extends object>(store: Store<T>, label: Text<T>, spec: SliderSpec<T>, bind: Binding<T, number>): HTMLElement {
   const input = h('input', { type: 'range', min: String(spec.min), max: String(spec.max), step: String(spec.step) });
   const tip = h('span', { class: 'slider-tip', 'aria-hidden': 'true' });
   const track = h('span', { class: 'slider-track' }, input, tip);
-  // 面板滚动到滑杆紧贴上边缘时，将浮层放到圆钮下方。
+  // 滑杆紧贴面板或设置浮层的上边缘时，将浮层放到圆钮下方。
   input.addEventListener('pointerdown', () => {
-    const panel = input.closest('.panel')!;
+    const panel = input.closest('.panel, .settings')!;
     const room = input.getBoundingClientRect().top - panel.getBoundingClientRect().top;
     tip.classList.toggle('below', room < tip.offsetHeight + 4);
   });
@@ -186,7 +188,25 @@ export function slider<T extends object>(store: Store<T>, label: Text<T>, spec: 
   const end = (t: Text<T>) => h('span', { class: 'slider-end' }, text(store, t));
   if (spec.ends) row.append(end(spec.ends[0]), track, end(spec.ends[1]));
   else row.append(track);
+  if (spec.help) {
+    // 说明也在 label 里，读屏只念标题
+    attr(store, input, 'aria-label', label);
+    row.firstElementChild!.append(helpButton(store, label, row, spec.help));
+  }
   return row;
+}
+
+/** 小问号：点开、收起 row 末尾的一段说明 */
+function helpButton<T extends object>(store: Store<T>, label: Text<T>, row: HTMLElement, help: Text<T>): HTMLButtonElement {
+  const note = h('span', { class: 'hint help-note', hidden: '' }, text(store, help));
+  const button = h('button', { type: 'button', class: 'help', 'aria-expanded': 'false' }, '?');
+  attr(store, button, 'aria-label', (s) => `${typeof label === 'string' ? label : label(s)} ?`);
+  button.addEventListener('click', () => {
+    note.hidden = !note.hidden;
+    button.setAttribute('aria-expanded', String(!note.hidden));
+  });
+  row.append(note);
+  return button;
 }
 
 export function toggle<T extends object>(store: Store<T>, label: Text<T>, bind: Binding<T, boolean>): HTMLElement {

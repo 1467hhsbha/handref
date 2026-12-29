@@ -12,6 +12,8 @@ body {
 }
 
 #app {
+  --top-bar: 56px;
+  --gutter: 20px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(320px, 26vw, 368px);
   grid-template-rows: auto minmax(0, 1fr);
@@ -61,9 +63,9 @@ body {
   display: flex;
   align-items: center;
   gap: 20px;
-  min-height: 56px;
+  min-height: var(--top-bar);
   border-bottom: 1px solid var(--border);
-  padding: 0 20px;
+  padding: 0 var(--gutter);
   background: var(--panel);
 }
 
@@ -691,9 +693,37 @@ button {
   box-shadow: var(--shadow-control);
 }
 
-/* 场景和语言两个下拉一起靠右 */
-.top-bar .select:not(.select + .select) {
+/* 场景下拉和设置按钮一起靠右 */
+.top-bar .select {
   margin-left: auto;
+}
+
+/* 与旁边的下拉一样高 */
+.top-bar .button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+
+/* 设置浮层：挂在顶栏右下角，画面仍看得见 */
+.settings {
+  inset: calc(var(--top-bar) + 8px) var(--gutter) auto auto;
+  width: min(320px, calc(100vw - 2 * var(--gutter)));
+  max-height: calc(100dvh - var(--top-bar) - 20px);
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-float);
+}
+
+/* 收起时交还给浏览器隐藏，section-body 的排版只在打开后生效 */
+.settings:not(:popover-open) {
+  display: none;
 }
 
 .select {
@@ -931,6 +961,39 @@ button {
 
 .slider > .row-label {
   padding-right: 12px;
+}
+
+/* 标题旁的小问号，点击范围比画出来的圆大一圈 */
+.help {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  margin-left: 6px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.help::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+
+.help:hover,
+.help[aria-expanded='true'] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.help-note {
+  grid-column: 1 / -1;
+  padding-top: 6px;
+  line-height: 1.6;
+  white-space: normal;
 }
 
 .slider-end {
@@ -1175,13 +1238,15 @@ input[type='range']:active::-webkit-slider-thumb {
 }
 
 @media (max-width: 740px) {
-  .top-bar { min-height: 48px; gap: 10px; padding: 0 12px; }
+  #app { --top-bar: 48px; --gutter: 12px; }
+  .top-bar { gap: 10px; }
   .select { font-size: 12px; padding-inline: 8px 24px; }
   .cloth-tools { top: 12px; right: 12px; }
 }
 
 @media (max-width: 440px) {
-  .top-bar { gap: 6px; padding: 0 8px; font-size: 12px; }
+  #app { --gutter: 8px; }
+  .top-bar { gap: 6px; font-size: 12px; }
   .wordmark { font-size: 15px; }
 }
 
@@ -1191,8 +1256,8 @@ input[type='range']:active::-webkit-slider-thumb {
 }
 
 @media (orientation: landscape) and (max-height: 440px) and (min-width: 560px) {
-  #app { grid-template-columns: minmax(0, 1fr) 280px; }
-  .top-bar { min-height: 42px; gap: 8px; padding: 0 10px; }
+  #app { --top-bar: 42px; --gutter: 10px; grid-template-columns: minmax(0, 1fr) 280px; }
+  .top-bar { gap: 8px; }
   .viewport-tools { inset: auto 8px 8px; }
 }
 

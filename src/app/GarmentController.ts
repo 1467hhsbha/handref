@@ -29,7 +29,7 @@ interface Outfit extends DressOptions {
 }
 
 const sameOutfit = (a: Outfit, b: Outfit) =>
-  a.spec === b.spec && a.pleatedLength === b.pleatedLength && a.sleeve === b.sleeve && a.unbuttoned === b.unbuttoned &&
+  a.spec === b.spec && a.pleatedLength === b.pleatedLength && a.sleeve === b.sleeve && a.unbuttoned === b.unbuttoned && a.detail === b.detail &&
   a.tuning.stiffness === b.tuning.stiffness && a.tuning.sharpness === b.tuning.sharpness;
 
 /**
@@ -138,7 +138,7 @@ export class GarmentController {
 
   /** 画面上是人台时，状态变化后调用：换人台或衣服立即穿上，版型、面料参数变了稍后重新穿上（见 update）；更新目标姿态与风 */
   sync(s: AppState): void {
-    const { fit, sleeve, tuning, fineTuning, held } = s.garment;
+    const { fit, sleeve, tuning, detail, fineTuning, held } = s.garment;
     const category = shownCategory(s)!;
     const { kind, angles, presetId, seat } = s.garment[category];
     const upperFigure = category === 'upper' ? s.garment.upperFigure : 'female';
@@ -157,6 +157,7 @@ export class GarmentController {
       pleatedLength: kind === 'pleated' ? s.garment.pleatedLength : null,
       tuning: { ...tuning[kind] },
       unbuttoned: kind === 'shirt' ? s.garment.unbuttoned : 0,
+      detail,
     };
     if (this.requested) {
       const requested = this.requested;

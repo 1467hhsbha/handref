@@ -16,8 +16,11 @@ export const LAYER = 0.007;
 const LAYER_TIED = 0.003;
 /** 左右两片从背缝往前，在这一段里分成里外两层，按离背缝的弧长（米） */
 const PART = [0.08, 0.16] as const;
-/** 下前（右片）的おはしょり往上折进帯里：离背缝多远开始往上斜、到哪里完全折进去（米）。斜得太陡，跨在折线上的格子会穿过自己 */
-const FOLD_AWAY = [0.1, 0.46] as const;
+/**
+ * 下前（右片）的おはしょり往上折进帯里：离背缝多远开始往上斜、斜过多长一段完全折进去（米）。斜得太陡，跨在折线上的格子会穿过自己；
+ * 折线在一格里的弯折按边长的平方变大，格子粗时按 spread（1/米）乘边长的平方放长
+ */
+const FOLD_AWAY = { from: 0.1, run: 0.36, spread: 990 };
 /** 脇のタック从脇缝往两边各占多宽（米） */
 const TUCK_REACH = 0.2;
 /** 腰上收进去的布，在帯下这么长的一段里放开（米） */
@@ -64,8 +67,9 @@ export class Kitsuke {
 
   /** 这一点的高度，与它在哪一段。只用于帯的上沿以下 */
   fold(half: 1 | -1, x: number, front: boolean, depth: number): { y: number; run: keyof typeof ORDER } {
-    const { waist, hem, ohashori, body: { back, front: width, gore, length } } = this.spec;
-    const bottom = half > 0 ? ohashori.bottom : lerp(ohashori.bottom, ohashori.under, smoothstep(this.around(x, front), ...FOLD_AWAY));
+    const { cell, waist, hem, ohashori, body: { back, front: width, gore, length } } = this.spec;
+    const { from, run, spread } = FOLD_AWAY;
+    const bottom = half > 0 ? ohashori.bottom : lerp(ohashori.bottom, ohashori.under, smoothstep(this.around(x, front), from, from + Math.max(run, spread * cell ** 2)));
     // 上前、下前的褄先往上提，裾向下收窄（裾すぼまり）
     const edge = front ? Math.max(back - x, 0) / (width + gore.hem) : 0;
     const floor = hem.height + (half > 0 ? hem.rise.outer : hem.rise.inner) * edge;

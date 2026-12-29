@@ -112,9 +112,6 @@ function addFlare({ length, sweep, cell }: FlaredSpec, ring: WaistRing, sewn: Se
   return skirt;
 }
 
-/** 每个褶的网格：露在外面连同压在下面的一层（顺着走）、折回来的一层各分几格 */
-const DENSE_CELLS = { forward: 5, back: 3 };
-const SKIRT_CELLS = { forward: 4, back: 2 };
 /** 叠在一起的几层布，从最里到最外的距离（米）：上沿缝在腰头里压得薄，往下 STACK_DEPTH 以内松开 */
 const PLEAT_STACK = [0.005, 0.014];
 const STACK_DEPTH = 0.05;
@@ -125,11 +122,11 @@ const WAIST_GAP = 0.0015;
  * 百褶裙：一整幅长方形的布，每个褶是两道折痕：顺着走一段，折回来压在自己下面，再折向前接着走下一个褶。
  * 裙身往下撑开，露在外面的一段越来越宽、压在下面的越来越窄，折痕因此略微倾斜，布仍是平的
  */
-function addPleats({ waist, length, pleats, pitch, yoke, flare, crease, cell }: PleatedSpec, ring: WaistRing, sewn: Sewn, knee: number): SkirtDrape {
+function addPleats({ waist, length, pleats, pitch, yoke, flare, crease, cell, folds: grid }: PleatedSpec, ring: WaistRing, sewn: Sewn, knee: number): SkirtDrape {
   const { points, panels, folds, pinned } = sewn;
   // 腰头压住的几层布间距很小，保留密网格。散开后沿折痕方向的格长取横向平均格宽。
   const top = Math.ceil(STACK_DEPTH / cell), depth = top * cell;
-  const rows = top + Math.ceil((length - depth) * (SKIRT_CELLS.forward + SKIRT_CELLS.back) / pitch);
+  const rows = top + Math.ceil((length - depth) * (grid.body.forward + grid.body.back) / pitch);
   /** 腰到胯撑开得快，胯以下慢 */
   const profile: Profile = (down) => {
     const upper = cone(yoke.flare)(Math.min(down, yoke.depth)), lower = cone(flare)(Math.max(down - yoke.depth, 0));
@@ -143,7 +140,7 @@ function addPleats({ waist, length, pleats, pitch, yoke, flare, crease, cell }: 
     const d = row <= top ? row * cell : depth + (length - depth) * (row - top) / (rows - top);
     const at = profile(d);
     // 过膝的部分坐跪时会堆在脚边，横向恢复密网格，减少脚穿过褶底。
-    const { forward, back } = row <= top || at.drop >= kneeDrop ? DENSE_CELLS : SKIRT_CELLS;
+    const { forward, back } = row <= top ? grid.stack : at.drop >= kneeDrop ? grid.knee : grid.body;
     const cells = forward + back, columns = cells * pleats;
     const start = vertices.length;
     lines.push({ start, cells, forward });

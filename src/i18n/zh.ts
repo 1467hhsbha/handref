@@ -7,11 +7,19 @@ export const zh = {
   app: {
     title: 'HandRef · 手势与服装绘画参考',
     subject: '参考对象',
-    language: '界面语言',
     about: '关于',
     loading: '正在加载手部模型…',
     retry: '重试',
     loadFailed: (reason: string) => `加载失败：${reason}`,
+  },
+  settings: {
+    title: '设置',
+    language: '界面语言',
+    background: '背景',
+    detail: '模型精度',
+    coarse: '粗糙',
+    fine: '精细',
+    detailHelp: '布料网格的疏密，对所有衣服生效。越精细，褶子越细、越顺，但更吃显卡，换衣服也要等得更久；觉得卡就往粗糙调。',
   },
   /** 工具栏上的视角（views.ts 中的 id） */
   views: {
@@ -189,10 +197,9 @@ export const zh = {
     rim: '轮廓光',
   },
   view: {
-    title: '视角与显示',
+    title: '视角',
     perspective: '透视',
     telephoto: '长焦',
     wide: '广角',
-    background: '背景',
   },
 };

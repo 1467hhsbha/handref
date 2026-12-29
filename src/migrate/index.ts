@@ -24,6 +24,13 @@ function sleevePosition(target: { sleeve: number }, adjustable = true): boolean 
   return true;
 }
 
+/** 模型精度原来不可调，都是现在的 1 倍。返回是否有改动 */
+function originalDetail(target: { detail?: number }): boolean {
+  if (target.detail !== undefined) return false;
+  target.detail = 1;
+  return true;
+}
+
 /** 设置里存着每一件衣服的面料参数和风：新增的衣服用默认值补上。返回是否有改动 */
 function newGarments({ tuning, wind }: { tuning: Partial<Record<GarmentKind, FabricTuning>>; wind: Partial<Record<GarmentKind, WindState>> }): boolean {
   const missing = GARMENT_KINDS.filter((kind) => !tuning[kind] || !wind[kind]);
@@ -123,9 +130,9 @@ export async function migrateStoredData(): Promise<void> {
   const results = await Promise.allSettled([
     rewriteSettings((settings) => {
       const { garment } = settings;
-      return [opaqueCloth(settings), ownCategory(settings), ...CATEGORIES.map((category) => savedPose(garment[category])), ...CATEGORIES.map((category) => ownPoses(garment[category])), sleevePosition(garment), windPerGarment(garment as OldWind), newGarments(garment), ...GARMENT_KINDS.map((kind) => fixedStiffness(kind, garment.tuning[kind]))].includes(true);
+      return [opaqueCloth(settings), ownCategory(settings), ...CATEGORIES.map((category) => savedPose(garment[category])), ...CATEGORIES.map((category) => ownPoses(garment[category])), sleevePosition(garment), originalDetail(garment), windPerGarment(garment as OldWind), newGarments(garment), ...GARMENT_KINDS.map((kind) => fixedStiffness(kind, garment.tuning[kind]))].includes(true);
     }),
-    rewriteCloths((record) => [ownFigure(record), wristAngles(record.angles), sleevePosition(record.options, record.options.kind === 'shirt'), fixedStiffness(record.options.kind, record.options.tuning), ownRecordPose(record), presetAngles(record), recutBottom(record)].includes(true)),
+    rewriteCloths((record) => [ownFigure(record), wristAngles(record.angles), sleevePosition(record.options, record.options.kind === 'shirt'), originalDetail(record.options), fixedStiffness(record.options.kind, record.options.tuning), ownRecordPose(record), presetAngles(record), recutBottom(record)].includes(true)),
   ]);
   // 浏览器禁用站点存储或记录损坏时，仍允许打开工具
   for (const r of results) if (r.status === 'rejected') console.warn('无法迁移 HandRef 本地数据', r.reason);

@@ -90,6 +90,7 @@ describe('本地配置', () => {
       applyTorsoPreset(s, 'upper', 'akimbo');
       s.garment.sleeve = 0.5;
       s.garment.unbuttoned = 0b0010100;
+      s.garment.detail = 0.5;
       applyPreset(s, 'fist');
     });
     expect(loadSettings('zh', snapshot).state.garment.lower.presetId).toBe('sit');
@@ -116,6 +117,7 @@ describe('本地配置', () => {
     expect([garment.fineTuning, garment.held, garment.lower.editing]).toEqual([false, false, null]);
     expect(garment.sleeve).toBe(0.5);
     expect(garment.unbuttoned).toBe(0b0010100);
+    expect(garment.detail).toBe(0.5);
   });
 
   it.each(CATEGORIES)('切到褶皱时关闭摄像头（%s）', (category) => {
@@ -145,6 +147,7 @@ describe('本地配置', () => {
     const old = JSON.parse(observeSettings(store, { framing })());
     delete old.shading.seeThrough;
     delete old.garment.full;
+    delete old.garment.detail;
     old.garment.sleeve = 'short';
     delete old.garment.tuning.yukata;
     delete old.garment.tuning.yukataSkirt;
@@ -256,6 +259,7 @@ describe('本地配置', () => {
       { ...data, garment: { ...data.garment, pleatedLength: 1000 } },
       { ...data, garment: { ...data.garment, wind: { ...data.garment.wind, coat: { speed: 99, azimuth: 0 } } } },
       { ...data, garment: { ...data.garment, sleeve: 3 } },
+      { ...data, garment: { ...data.garment, detail: 9 } },
       { ...data, garment: { ...data.garment, unbuttoned: 0.5 } },
       { ...data, garment: { ...data.garment, unbuttoned: 1 << SHIRT_BUTTONS } },
       { ...data, shading: { ...data.shading, toonSteps: 4 } },

@@ -101,18 +101,23 @@ export class FrontLap {
   }
 }
 
-/** 第 piece 片的裁片顶点（细分后的第 t 个三角形属于第 panel[t / 4] 片） */
+/** 细分后的三角形的角属于第几片：细分把每个三角形原位分成同样多个 */
+const panelOf = (index: Uint32Array, panel: Uint8Array) => (corner: number) => panel[Math.floor(corner * panel.length / index.length)];
+
+/** 第 piece 片的裁片顶点 */
 function panelVertices(index: Uint32Array, panel: Uint8Array, piece: number): Set<number> {
-  return new Set(index.filter((_, corner) => panel[Math.floor(corner / 12)] === piece));
+  const of = panelOf(index, panel);
+  return new Set(index.filter((_, corner) => of(corner) === piece));
 }
 
 /** 两片相接的边上、上层这一片的裁片顶点，依次排列：沿着走时上层的布在左手边（逆时针的三角形） */
 function sharedEdge({ cut: { index, vertex } }: ClothSurface, panel: Uint8Array, { upper, under }: Lap): number[] {
   const below = new Set([...panelVertices(index, panel, under)].map((v) => vertex[v]));
+  const of = panelOf(index, panel);
   const next = new Map<number, number>();
   const sides = new Map<string, [number, number]>();
   for (let corner = 0; corner < index.length; corner++) {
-    if (panel[Math.floor(corner / 12)] !== upper) continue;
+    if (of(corner) !== upper) continue;
     const a = index[corner], b = index[corner % 3 === 2 ? corner - 2 : corner + 1];
     if (!below.has(vertex[a]) || !below.has(vertex[b])) continue;
     // 两侧各有一个三角形的边在片内，不是轮廓

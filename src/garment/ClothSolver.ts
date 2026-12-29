@@ -32,8 +32,8 @@ const CONTACT_SLACK = 0.003;
 const MAX_TRAVEL = 0.004;
 /** 每子步推开几遍 */
 const PUSHES = 8;
-/** 手臂推开布的三角形的遍数：相邻三角形的位移取平均，一遍推不到位 */
-const LIMB_PASSES = 4;
+/** 手臂、坐板推开布的三角形的遍数：相邻三角形的位移取平均，一遍推不到位 */
+const FACE_PASSES = 4;
 /**
  * 让夹在一起的布跟着人台一起走，每子步做几遍：一处改了会牵连旁边的，一遍传一层。结果在一帧内逐子步接着用；
  * 一帧开头从头算起，多做几遍，要传得过两条腿之间夹着的六层百褶
@@ -385,7 +385,7 @@ export class ClothSolver {
     const pass = encoder.beginComputePass();
     const follow = !!grip || body.pose.board || lead || this.needsFollow(substeps);
     this.findBody(pass);
-    this.encode(pass, substeps, interval, follow, grip && grip !== 'lift' ? 'grab' : grip);
+    this.encode(pass, substeps, interval, follow, body.pose.board, grip && grip !== 'lift' ? 'grab' : grip);
     pass.end();
     return this.collect(encoder, duration, body);
   }
@@ -473,7 +473,7 @@ export class ClothSolver {
   }
 
   /** 一帧的全部计算 */
-  private encode(pass: GPUComputePassEncoder, substeps: number, interval: number, follow: boolean, drive: 'grab' | 'lift' | undefined): void {
+  private encode(pass: GPUComputePassEncoder, substeps: number, interval: number, follow: boolean, seated: boolean, drive: 'grab' | 'lift' | undefined): void {
     const { passes, count, faceCount, edges } = this;
     // 同一约束各颜色组只换绑定，流水线保持不变。
     let active: GPUComputePipeline | undefined;
@@ -545,9 +545,11 @@ export class ClothSolver {
       if (passes.buttons) run(passes.buttons.kernel, passes.buttons.count);
       run(passes.constrain[s], count);
       // 在逐点推离人台之后：手臂四周各点的切平面朝旁边散开，放在前面会被它们拉回去
-      for (let k = 0; passes.limbs && k < LIMB_PASSES; k++) {
-        run(passes.limbs.push[s], faceCount);
-        run(passes.limbs.apply, count);
+      for (const solid of [passes.limbs, seated && passes.board]) {
+        for (let k = 0; solid && k < FACE_PASSES; k++) {
+          run(solid.push[s], faceCount);
+          run(solid.apply, count);
+        }
       }
       // 放在最后：推离人台时，挤在腋下、肘窝里的布会被推到一起，先分开再推又会挤穿
       run(passes.measureStart, count);
@@ -795,7 +797,9 @@ export class ClothSolver {
       release = { kernels: substeps.map((substep) => bind('releaseButtons', { pulls, substep })), count: open.size };
     }
     return {
-      limbs: this.limbs > 0 && { push: substeps.map((substep) => bind('pushLimbs', { substep })), apply: bind('applyLimbs') },
+      limbs: this.limbs > 0 && { push: substeps.map((substep) => bind('pushLimbs', { substep })), apply: bind('applyFaces') },
+      // 布的边比坐板的厚度短时只推顶点就够：不会有边横穿坐板
+      board: this.grounded && edges.length.some((length) => length > BOARD.height) && { push: substeps.map((substep) => bind('pushBoard', { substep })), apply: bind('applyFaces') },
       buttons,
       release,
       clearCrossings: bind('clearCrossings'),

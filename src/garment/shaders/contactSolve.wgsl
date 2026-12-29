@@ -443,8 +443,44 @@ fn pushLimbs(@builtin(global_invocation_id) id: vec3u) {
   }
 }
 
+/** 每个三角形沿边取几段，在分点上量离坐板多远 */
+const BOARD_STEPS = 4u;
+
+// 逐点推离坐板（motion.wgsl 的 constrain）管不到顶点之间：边比板还厚时，三个顶点都在板外，板角仍会从三角形中间戳出来。
+// 找出三角形上陷得最深的一点推到板外，位移按重心权重分给三个顶点
 @compute @workgroup_size(GROUP_SIZE)
-fn applyLimbs(@builtin(global_invocation_id) id: vec3u) {
+fn pushBoard(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= params.faceCount) { return; }
+  let f = faces[id.x].xyz;
+  let corners = mat3x3f(x[f.x].xyz, x[f.y].xyz, x[f.z].xyz);
+  let top = mix(params.stoolFrom, params.stoolTo, f32(substep.x) / params.substeps);
+  let height = vec3f(corners[0].y, corners[1].y, corners[2].y) - top;
+  if (all(height > vec3f(params.thickness)) || all(height < vec3f(-2.0 * params.boardY - params.thickness))) { return; }
+  var away = vec3f(0.0);
+  var weight = vec3f(0.0);
+  for (var i = 0u; i <= BOARD_STEPS; i++) {
+    for (var j = 0u; j <= BOARD_STEPS - i; j++) {
+      let share = vec3f(vec3u(i, j, BOARD_STEPS - i - j)) / f32(BOARD_STEPS);
+      let p = corners * share;
+      let out = onBoard(p, p, top, vec3f(0.0)) - p;
+      if (dot(out, out) > dot(away, away)) {
+        away = out;
+        weight = share;
+      }
+    }
+  }
+  let w = vec3f(x[f.x].w, x[f.y].w, x[f.z].w);
+  let total = dot(w, weight * weight);
+  if (total == 0.0) { return; }
+  for (var k = 0u; k < 3u; k++) {
+    let share = w[k] * weight[k];
+    if (share > 0.0) { accumulate(f[k], away * (share / total), FIXED, 1); }
+  }
+}
+
+/** 逐个三角形推离手臂、坐板之后，各顶点一起移动 */
+@compute @workgroup_size(GROUP_SIZE)
+fn applyFaces(@builtin(global_invocation_id) id: vec3u) {
   if (id.x < params.vertexCount) { x[id.x] += vec4f(collect(id.x, FIXED), 0.0); }
 }
 

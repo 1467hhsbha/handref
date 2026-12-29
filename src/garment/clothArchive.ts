@@ -29,6 +29,7 @@ export function applyRecord(s: AppState, record: ClothRecord): void {
       g.unbuttoned = options.unbuttoned;
     }
   } else if (options.kind === 'pleated') g.pleatedLength = options.pleatedLength;
+  g.detail = options.detail;
   g.tuning[options.kind] = { ...options.tuning };
   g.wind[options.kind] = { ...wind };
   Object.assign(g[subject], { angles: angles.slice(), presetId, seat: seat ? presetSeat(seat) : null });
