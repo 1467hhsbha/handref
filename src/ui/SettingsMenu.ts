@@ -28,13 +28,24 @@ export function settingsMenu(store: Store<AppState>): HTMLElement[] {
     },
     { get: (s) => Math.log2(s.garment.detail), set: (s, v) => alterGarment(s, (garment) => (garment.detail = 2 ** v)) },
   );
-  const menu = h('div', { id: 'settings', class: 'settings section-body', popover: 'auto' },
+  const menu = h('div', { id: 'settings', class: 'settings section-body', popover: 'manual' },
     row(store, tr((m) => m.settings.language), locales),
     row(store, tr((m) => m.settings.background), swatches(store, BACKGROUNDS, { get: (s) => s.view.background, set: (s, v) => (s.view.background = v) })),
     detail,
   );
-  // 开关交给浏览器（popovertarget）：自己在点击时开关，会和点外面关闭撞在一起，关了又开
-  const open = button(store, { icon: 'settings', label: tr((m) => m.settings.title) }, () => {}, 'tool');
-  open.setAttribute('popovertarget', menu.id);
+  // 显式控制开关：声明式 popovertarget 的 toggle 会与 light-dismiss 叠加，在部分 WebView 里点了「关闭」却又立即打开。
+  const open = button(store, { icon: 'settings', label: tr((m) => m.settings.title) }, () => {
+    if (menu.matches(':popover-open')) menu.hidePopover();
+    else menu.showPopover();
+  }, 'tool');
+  // manual 模式下浏览器不自动收起：点浮层外面或按 Esc 关闭。
+  document.addEventListener('pointerdown', (event) => {
+    if (!menu.matches(':popover-open')) return;
+    if (menu.contains(event.target as Node) || open.contains(event.target as Node)) return;
+    menu.hidePopover();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && menu.matches(':popover-open')) menu.hidePopover();
+  });
   return [open, menu];
 }
